@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -286,13 +287,15 @@ def _fetch_claude() -> dict[str, Any]:
             name = model.get("display_name") if isinstance(model, dict) else None
             percent = limit.get("percent")
             reset_ts = _parse_iso(limit.get("resets_at"))
-            if not isinstance(name, str) or not name.strip() or percent is None or reset_ts is None:
+            if not isinstance(name, str) or not name.strip() or percent is None:
                 continue
 
             label = f"Weekly ({name.strip()})"
             try:
                 used_pct = round(float(percent), 1)
-            except (TypeError, ValueError):
+            except (OverflowError, TypeError, ValueError):
+                continue
+            if not math.isfinite(used_pct):
                 continue
             remaining_pct = round(max(0.0, 100.0 - used_pct), 1)
             field = "seven_day_" + "_".join(name.strip().lower().split())
@@ -302,7 +305,7 @@ def _fetch_claude() -> dict[str, Any]:
                 "window": field,
                 "usedPct": used_pct,
                 "remainingPct": remaining_pct,
-                "resetAt": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat(),
+                "resetAt": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat() if reset_ts else None,
                 "resetsIn": _format_reset_in(reset_ts),
                 "pace": _compute_pace(reset_ts, 7 * 86400, used_pct),
             }
