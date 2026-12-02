@@ -1087,11 +1087,35 @@ html, body {
   /* Compact two-per-row KPI cards */
   .hero-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .hero-card { padding: 9px 11px; gap: 3px; }
-  .hero-top { flex-wrap: wrap; gap: 3px 6px; }
-  .hero-label { font-size: 11.5px; white-space: normal; }
-  .hero-chip { font-size: 10px; padding: 1px 6px; }
+  /* Label above chip in every card, so rows line up; subtitle holds two lines */
+  .hero-card { justify-content: flex-start; }
+  .hero-top { flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+  .hero-label { font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .hero-chip { font-size: 10px; padding: 1px 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .hero-value { font-size: 22px; }
-  .hero-sub { font-size: 10.5px; overflow-wrap: anywhere; }
+  .hero-sub {
+    font-size: 10.5px;
+    overflow-wrap: anywhere;
+    min-height: 2.6em;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* Header: two rows. Row 1 brand, uptime, theme. Row 2 timeframe, refresh. */
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+  .brand-wrap { grid-column: 1; grid-row: 1; flex-wrap: nowrap; min-width: 0; gap: 8px; }
+  .brand { flex-shrink: 0; }
+  .brand-title { font-size: 18px; }
+  .uptime-pill { min-width: 0; padding: 0 8px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 30px; }
+  .controls { display: contents; }
+  #theme-toggle { grid-column: 2; grid-row: 1; }
+  #window-selector { grid-column: 1; grid-row: 2; display: flex; min-width: 0; }
+  #window-selector button { flex: 1 1 0; min-width: 0; padding: 0 4px; }
+  #refresh-all { grid-column: 2; grid-row: 2; width: 32px; padding: 0; }
+  #refresh-all span { display: none; }
+  .pull-pill { display: none; }
 
   /* Header controls stay inside their cards */
   .card-head { align-items: flex-start; }
@@ -1103,4 +1127,11 @@ html, body {
   .head-right { flex-wrap: nowrap; }
   .card-head > .btn-refresh.sm { margin-left: auto; }
   .card-head.compact { flex-wrap: nowrap; align-items: center; }
+}
+
+/* Very narrow phones: keep the uptime pill whole */
+@media (max-width: 380px) {
+  .brand-title { font-size: 16px; }
+  .uptime-pill { padding: 0 6px; font-size: 9.5px; }
+  .brand-wrap { gap: 6px; }
 }
