@@ -275,6 +275,44 @@ def _fetch_claude() -> dict[str, Any]:
             }
         )
 
+    weekly_indexes = {w["label"].casefold(): i for i, w in enumerate(windows) if w["label"].startswith("Weekly")}
+    scoped_limits = data.get("limits")
+    if isinstance(scoped_limits, list):
+        for limit in scoped_limits:
+            if not isinstance(limit, dict) or limit.get("kind") != "weekly_scoped":
+                continue
+            scope = limit.get("scope")
+            model = scope.get("model") if isinstance(scope, dict) else None
+            name = model.get("display_name") if isinstance(model, dict) else None
+            percent = limit.get("percent")
+            reset_ts = _parse_iso(limit.get("resets_at"))
+            if not isinstance(name, str) or not name.strip() or percent is None or reset_ts is None:
+                continue
+
+            label = f"Weekly ({name.strip()})"
+            try:
+                used_pct = round(float(percent), 1)
+            except (TypeError, ValueError):
+                continue
+            remaining_pct = round(max(0.0, 100.0 - used_pct), 1)
+            field = "seven_day_" + "_".join(name.strip().lower().split())
+            scoped_window = {
+                "id": f"claude-{field}",
+                "label": label,
+                "window": field,
+                "usedPct": used_pct,
+                "remainingPct": remaining_pct,
+                "resetAt": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat(),
+                "resetsIn": _format_reset_in(reset_ts),
+                "pace": _compute_pace(reset_ts, 7 * 86400, used_pct),
+            }
+            label_key = label.casefold()
+            if label_key in weekly_indexes:
+                windows[weekly_indexes[label_key]] = scoped_window
+            else:
+                weekly_indexes[label_key] = len(windows)
+                windows.append(scoped_window)
+
     sub_type = (oauth.get("subscriptionType") or "pro").replace("_", " ").title()
     tier = oauth.get("rateLimitTier") or ""
     plan = f"Claude {sub_type}" + (f" · {tier.replace('default_claude_', '').replace('_', ' ')}" if tier else "")
