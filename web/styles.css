@@ -542,7 +542,9 @@ html, body {
   font-weight: 400;
 }
 
-.sys-disk-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sys-storage { gap: 8px; }
+.sys-disk { display: flex; flex-direction: column; gap: 4px; padding-left: 8px; border-left: 2px solid var(--hairline); }
+.sys-disk-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .sys-disk .sys-row-val, .sys-disk .sys-row-sub > span { white-space: nowrap; }
 
 .sys-row-sub {
