@@ -1,11 +1,58 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
-from server.config import IST, T3_SQLITE_PATH
+from server.config import IST, T3_SQLITE_PATH, T3_USERDATA_DIR
+
+
+def _load_t3_cursor_history(before_day: str) -> tuple[dict[str, int], dict[str, int]]:
+    """Backfill historical Cursor sessions & sub-agents from T3's synced Cursor cache
+    strictly for dates before T3 SQLite's earliest day (avoids any double-counting).
+
+    Returns (daily_sessions, daily_subagents).
+    """
+    candidates = sorted(T3_USERDATA_DIR.glob("usage-cursor-account-cache-v*.json"))
+    if not candidates:
+        return {}, {}
+    try:
+        raw = json.loads(candidates[-1].read_text(encoding="utf-8"))
+    except Exception:
+        return {}, {}
+
+    strings = raw.get("strings") or []
+    accounts = raw.get("accounts") or {}
+    sess_first: dict[str, str] = {}
+    sub_first: dict[str, str] = {}
+
+    for acc in accounts.values():
+        for rec in acc.get("records") or []:
+            if not isinstance(rec, list) or len(rec) < 3:
+                continue
+            ts_ms = rec[0]
+            if not isinstance(ts_ms, (int, float)) or ts_ms <= 0:
+                continue
+            day = datetime.fromtimestamp(ts_ms / 1000.0, IST).strftime("%Y-%m-%d")
+            if day >= before_day:
+                continue
+            s_idx = rec[2]
+            sid = strings[s_idx] if isinstance(s_idx, int) and 0 <= s_idx < len(strings) else ""
+            if not sid or sid == "unknown":
+                continue
+            bucket = sub_first if (sid.startswith("sand-subagent") or "subagent" in sid) else sess_first
+            if sid not in bucket or day < bucket[sid]:
+                bucket[sid] = day
+
+    daily_sess: dict[str, int] = defaultdict(int)
+    daily_sub: dict[str, int] = defaultdict(int)
+    for d in sess_first.values():
+        daily_sess[d] += 1
+    for d in sub_first.values():
+        daily_sub[d] += 1
+    return dict(daily_sess), dict(daily_sub)
 
 
 def _iso_to_ist_day(iso_str: str | None) -> str | None:
@@ -228,6 +275,34 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
         except sqlite3.Error:
             pass
         pending_total = sum(p["count"] for p in pending_approvals)
+
+        # Backfill pre-SQLite Cursor cloud sessions & sub-agents from T3's synced Cursor cache
+        sqlite_days = set(daily_threads) | set(daily_sessions) | set(daily_subagents) | set(daily_runs)
+        earliest_sqlite_day = min(sqlite_days) if sqlite_days else today_str
+        cur_hist_sess, cur_hist_sub = _load_t3_cursor_history(earliest_sqlite_day)
+        for d, cnt in cur_hist_sess.items():
+            daily_sessions[d] += cnt
+            daily_threads[d] += cnt
+            daily_top_threads[d] += cnt
+            total_sessions += cnt
+            total_threads += cnt
+            top_level_threads += cnt
+            if win_cutoff is None or d >= win_cutoff:
+                sessions_by_provider["cursor"] += cnt
+                threads_by_provider["cursor"] += cnt
+        for d, cnt in cur_hist_sub.items():
+            daily_subagents[d] += cnt
+            daily_threads[d] += cnt
+            total_subagents += cnt
+            total_threads += cnt
+            subagent_threads += cnt
+            if win_cutoff is None or d >= win_cutoff:
+                subagents_by_provider["cursor"] += cnt
+                threads_by_provider["cursor"] += cnt
+                sc = scorecard["cursor"]
+                sc["total"] += cnt
+                sc["completed"] += cnt
+                sc["native"] += cnt
 
         # Build contiguous daily series
         all_days = set(daily_threads) | set(daily_sessions) | set(daily_subagents) | set(daily_runs)
