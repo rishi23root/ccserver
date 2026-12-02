@@ -1,4 +1,4 @@
-// Smooth, high-DPI SVG charts with cubic splines, gradient fills, and crosshair hover.
+// Crisp, high-DPI SVG charts with smooth splines, gradient fills, and crosshair hover.
 
 const tooltipEl = document.getElementById("chart-tooltip");
 let gradCounter = 0;
@@ -56,15 +56,15 @@ function smoothPath(pts) {
   return d;
 }
 
-export function renderAreaLineChart(container, { data, series, height = 205, formatY = (v) => String(v) }) {
+export function renderAreaLineChart(container, { data, series, height = 225, formatY = (v) => String(v) }) {
   if (!data || !data.length) {
     container.innerHTML = `<div class="muted-note">No data for this window.</div>`;
     return;
   }
 
-  const W = 540;
+  const W = 580;
   const H = height;
-  const pad = { t: 12, r: 10, b: 24, l: 42 };
+  const pad = { t: 14, r: 12, b: 28, l: 48 };
   const iw = W - pad.l - pad.r;
   const ih = H - pad.t - pad.b;
 
@@ -83,15 +83,15 @@ export function renderAreaLineChart(container, { data, series, height = 205, for
   for (let i = 0; i <= ticks; i++) {
     const val = (yMax / ticks) * i;
     const y = yAt(val);
-    gridSvg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="var(--hairline)" stroke-dasharray="${i === 0 ? "" : "2,3"}" />`;
-    gridSvg += `<text x="${pad.l - 7}" y="${y + 3}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">${formatY(val)}</text>`;
+    gridSvg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="var(--hairline)" stroke-dasharray="${i === 0 ? "" : "3,3"}" />`;
+    gridSvg += `<text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="11.5">${formatY(val)}</text>`;
   }
 
   const labelEvery = Math.max(1, Math.ceil(data.length / 5));
   let xLabelsSvg = "";
   data.forEach((pt, i) => {
     if (i === 0 || i === data.length - 1 || i % labelEvery === 0) {
-      xLabelsSvg += `<text x="${xAt(i)}" y="${H - 5}" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">${shortDate(pt.date)}</text>`;
+      xLabelsSvg += `<text x="${xAt(i)}" y="${H - 6}" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="11.5">${shortDate(pt.date)}</text>`;
     }
   });
 
@@ -107,14 +107,14 @@ export function renderAreaLineChart(container, { data, series, height = 205, for
       const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${(pad.t + ih).toFixed(1)} L${pts[0][0].toFixed(1)},${(pad.t + ih).toFixed(1)} Z`;
       pathsSvg += `<path d="${areaD}" fill="url(#${gid})" />`;
     }
-    pathsSvg += `<path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" stroke-linecap="round" />`;
+    pathsSvg += `<path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.4}" stroke-linecap="round" />`;
   });
 
-  const crosshairSvg = `<line class="xhair" x1="0" x2="0" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--hairline-strong)" stroke-width="1" style="opacity:0;pointer-events:none" />`;
+  const crosshairSvg = `<line class="xhair" x1="0" x2="0" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--hairline-strong)" stroke-width="1.2" style="opacity:0;pointer-events:none" />`;
   const dotsSvg = series
     .map(
       (s, i) =>
-        `<circle class="xdot" data-s="${i}" cx="0" cy="0" r="3.5" fill="${s.color}" stroke="var(--card)" stroke-width="1.5" style="opacity:0;pointer-events:none" />`
+        `<circle class="xdot" data-s="${i}" cx="0" cy="0" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="1.8" style="opacity:0;pointer-events:none" />`
     )
     .join("");
 
@@ -166,15 +166,15 @@ export function renderAreaLineChart(container, { data, series, height = 205, for
   });
 }
 
-export function renderStackedBarChart(container, { data, series, height = 205, formatY = (v) => String(v) }) {
+export function renderStackedBarChart(container, { data, series, height = 225, formatY = (v) => String(v) }) {
   if (!data || !data.length) {
     container.innerHTML = `<div class="muted-note">No data for this window.</div>`;
     return;
   }
 
-  const W = 540;
+  const W = 580;
   const H = height;
-  const pad = { t: 12, r: 10, b: 24, l: 44 };
+  const pad = { t: 14, r: 12, b: 28, l: 48 };
   const iw = W - pad.l - pad.r;
   const ih = H - pad.t - pad.b;
 
@@ -192,12 +192,12 @@ export function renderStackedBarChart(container, { data, series, height = 205, f
   for (let i = 0; i <= ticks; i++) {
     const val = (yMax / ticks) * i;
     const y = yAt(val);
-    gridSvg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="var(--hairline)" stroke-dasharray="${i === 0 ? "" : "2,3"}" />`;
-    gridSvg += `<text x="${pad.l - 7}" y="${y + 3}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">${formatY(val)}</text>`;
+    gridSvg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="var(--hairline)" stroke-dasharray="${i === 0 ? "" : "3,3"}" />`;
+    gridSvg += `<text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="11.5">${formatY(val)}</text>`;
   }
 
   const slotW = iw / data.length;
-  const barW = Math.max(3, Math.min(22, slotW * 0.64));
+  const barW = Math.max(4, Math.min(28, slotW * 0.7));
   const labelEvery = Math.max(1, Math.ceil(data.length / 5));
 
   let barsSvg = "";
@@ -213,13 +213,13 @@ export function renderStackedBarChart(container, { data, series, height = 205, f
       if (val <= 0) return;
       const yTop = yAt(accum + val);
       const yBot = yAt(accum);
-      const h = Math.max(1.5, yBot - yTop);
-      barsSvg += `<rect x="${xLeft.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2.5" fill="${s.color}" />`;
+      const h = Math.max(2, yBot - yTop);
+      barsSvg += `<rect x="${xLeft.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${s.color}" />`;
       accum += val;
     });
 
     if (i === 0 || i === data.length - 1 || i % labelEvery === 0) {
-      xLabelsSvg += `<text x="${xCenter.toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="10">${shortDate(pt.date)}</text>`;
+      xLabelsSvg += `<text x="${xCenter.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="11.5">${shortDate(pt.date)}</text>`;
     }
 
     hitSvg += `<rect data-idx="${i}" x="${(pad.l + i * slotW).toFixed(1)}" y="${pad.t}" width="${slotW.toFixed(1)}" height="${ih}" fill="transparent" style="cursor:pointer" />`;

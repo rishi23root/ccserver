@@ -8,7 +8,7 @@
 </head>
 <body>
   <div class="shell">
-    <!-- Sleek Top Bar -->
+    <!-- Top Bar -->
     <header class="topbar">
       <div class="brand-wrap">
         <div class="brand">
@@ -37,12 +37,12 @@
         </div>
 
         <button type="button" class="btn-refresh" id="refresh-all" title="Pull fresh data now">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           <span>Refresh</span>
         </button>
 
         <button type="button" class="btn-icon" id="theme-toggle" title="Toggle light/dark theme" aria-label="Toggle theme">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
       </div>
     </header>
@@ -52,22 +52,8 @@
 
     <!-- 12-Column Bento Grid -->
     <main class="bento">
-      <!-- ROW 1: Machine & Services (4 cols) + 4 Hero KPIs (2 cols each = 8 cols) -->
-      <section class="card span-4" id="panel-system">
-        <div class="card-head compact">
-          <div class="card-title-row">
-            <h2>Machine &amp; Services</h2>
-            <span class="card-hint" id="system-meta">live host</span>
-          </div>
-          <button type="button" class="btn-subtle" data-refresh="system">Refresh</button>
-        </div>
-        <div class="sys-grid" id="system-body">
-          <div class="skeleton h-16"></div>
-          <div class="skeleton h-16"></div>
-        </div>
-      </section>
-
-      <article class="card hero-card span-2">
+      <!-- ROW 1: 4 Big Hero KPIs (compact, bold, balanced) -->
+      <article class="card hero-card span-3">
         <div class="hero-top">
           <span class="hero-label">PRs Merged</span>
           <span class="hero-chip" id="hero-pr-chip">—</span>
@@ -76,7 +62,7 @@
         <div class="hero-sub" id="hero-pr-sub">Loading PRs…</div>
       </article>
 
-      <article class="card hero-card span-2">
+      <article class="card hero-card span-3">
         <div class="hero-top">
           <span class="hero-label">Sub-agents</span>
           <span class="hero-chip" id="hero-ses-chip">—</span>
@@ -85,7 +71,7 @@
         <div class="hero-sub" id="hero-ses-sub">Loading T3…</div>
       </article>
 
-      <article class="card hero-card span-2">
+      <article class="card hero-card span-3">
         <div class="hero-top">
           <span class="hero-label">API-Eq Spend</span>
           <span class="hero-chip" id="hero-cc-chip">—</span>
@@ -94,7 +80,7 @@
         <div class="hero-sub" id="hero-cc-sub">Loading ccusage…</div>
       </article>
 
-      <article class="card hero-card span-2">
+      <article class="card hero-card span-3">
         <div class="hero-top">
           <span class="hero-label">Cost / Merged PR</span>
           <span class="hero-chip" id="hero-eff-chip">—</span>
@@ -103,8 +89,41 @@
         <div class="hero-sub" id="hero-eff-sub">Correlating…</div>
       </article>
 
-      <!-- ROW 2: PR Growth (5 cols) + Orchestration (4 cols) + Provider Quotas Rail (3 cols) -->
-      <section class="card span-5" id="panel-prs">
+      <!-- ROW 2: Individual Provider Limit Cards (4 equal cards) -->
+      <div class="section-bar span-12">
+        <div class="section-bar-left">
+          <span class="section-bar-title">Provider Limits</span>
+          <span class="section-bar-hint">remaining quota · vertical tick = expected pace</span>
+        </div>
+        <button type="button" class="btn-subtle" data-refresh="limits">Refresh Limits</button>
+      </div>
+
+      <section class="providers-grid span-12" id="limits-body">
+        <div class="card"><div class="skeleton h-40"></div></div>
+        <div class="card"><div class="skeleton h-40"></div></div>
+        <div class="card"><div class="skeleton h-40"></div></div>
+        <div class="card"><div class="skeleton h-40"></div></div>
+      </section>
+
+      <!-- ROW 3: Machine & Services (full-width 4-tile strip, front & center) -->
+      <section class="card span-12" id="panel-system">
+        <div class="card-head compact">
+          <div class="card-title-row">
+            <h2>Machine &amp; Services</h2>
+            <span class="card-hint" id="system-meta">live host</span>
+          </div>
+          <button type="button" class="btn-subtle" data-refresh="system">Refresh</button>
+        </div>
+        <div class="sys-grid" id="system-body">
+          <div class="skeleton h-20"></div>
+          <div class="skeleton h-20"></div>
+          <div class="skeleton h-20"></div>
+          <div class="skeleton h-20"></div>
+        </div>
+      </section>
+
+      <!-- ROW 4: PR Growth (6 cols) + Orchestration (6 cols) -->
+      <section class="card span-6" id="panel-prs">
         <div class="card-head">
           <div class="card-title-row">
             <h2>PR Growth</h2>
@@ -119,42 +138,33 @@
           </div>
         </div>
         <div class="chart-stage" id="prs-chart">
-          <div class="skeleton h-52"></div>
+          <div class="skeleton h-56"></div>
         </div>
         <div class="open-prs" id="prs-open-list"></div>
       </section>
 
-      <section class="card span-4" id="panel-sessions">
+      <section class="card span-6" id="panel-sessions">
         <div class="card-head">
           <div class="card-title-row">
             <h2>Orchestration</h2>
             <span class="card-hint" id="sessions-meta">—</span>
           </div>
-          <button type="button" class="btn-subtle" data-refresh="sessions">Refresh</button>
+          <div class="head-right">
+            <div class="segmented xs" id="sessions-mode-selector">
+              <button type="button" data-mode="bars" class="active">Daily Bars</button>
+              <button type="button" data-mode="lines">Trend</button>
+            </div>
+            <button type="button" class="btn-subtle" data-refresh="sessions">Refresh</button>
+          </div>
         </div>
+        <div class="orch-kpis" id="sessions-kpis"></div>
         <div class="chart-stage" id="sessions-chart">
-          <div class="skeleton h-52"></div>
+          <div class="skeleton h-56"></div>
         </div>
         <div class="share-bar-wrap" id="sessions-providers"></div>
       </section>
 
-      <section class="card span-3" id="panel-limits">
-        <div class="card-head">
-          <div class="card-title-row">
-            <h2>Provider Limits</h2>
-            <span class="card-hint">left · pace</span>
-          </div>
-          <button type="button" class="btn-subtle" data-refresh="limits">Refresh</button>
-        </div>
-        <div class="quotas-rail" id="limits-body">
-          <div class="skeleton h-16"></div>
-          <div class="skeleton h-16"></div>
-          <div class="skeleton h-16"></div>
-          <div class="skeleton h-16"></div>
-        </div>
-      </section>
-
-      <!-- ROW 3: ccusage Daily Chart (5 cols) + Top Models (4 cols) + Provider Spend & $/PR (3 cols) -->
+      <!-- ROW 5: Spend & Tokens (5 cols) + Top Models (4 cols) + Breakdown (3 cols) -->
       <section class="card span-5" id="panel-ccusage">
         <div class="card-head">
           <div class="card-title-row">
@@ -170,7 +180,7 @@
           </div>
         </div>
         <div class="chart-stage" id="ccusage-chart">
-          <div class="skeleton h-52"></div>
+          <div class="skeleton h-56"></div>
         </div>
         <div class="muted-note" id="ccusage-note"></div>
       </section>
@@ -183,7 +193,7 @@
           </div>
         </div>
         <div class="models-list" id="top-models-list">
-          <div class="skeleton h-48"></div>
+          <div class="skeleton h-56"></div>
         </div>
       </section>
 
@@ -198,7 +208,7 @@
           </div>
         </div>
         <div id="spend-side-body" class="side-body">
-          <div class="skeleton h-48"></div>
+          <div class="skeleton h-56"></div>
         </div>
       </section>
     </main>

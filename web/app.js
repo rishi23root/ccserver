@@ -4,9 +4,13 @@ const state = {
   days: "30",
   prMode: "cumulative",
   prFilter: "attention", // Default to Needs Attention
+  sessionsMode: "bars",  // Daily Bars default (clean, no flat-zero spaghetti)
   ccusageMode: "cost",
   sideTab: "providers",
   lastPullMs: null,
+  highlightTimer: null,
+  highlightedEl: null,
+  activeAlertBtn: null,
   data: {
     system: null,
     limits: null,
@@ -60,6 +64,12 @@ function fmtAge(secs) {
   return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+function shortDate(iso) {
+  if (!iso || iso.length < 10) return iso || "";
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${months[parseInt(iso.slice(5, 7), 10) - 1] || ""} ${parseInt(iso.slice(8, 10), 10)}`;
+}
+
 function windowLabel() {
   return state.days === "all" ? "All time" : `${state.days}d`;
 }
@@ -98,13 +108,42 @@ function updatePullTicker() {
 }
 setInterval(updatePullTicker, 1000);
 
-function flashElement(el) {
+function clearHighlight() {
+  if (state.highlightTimer) {
+    clearTimeout(state.highlightTimer);
+    state.highlightTimer = null;
+  }
+  if (state.highlightedEl) {
+    state.highlightedEl.classList.remove("is-highlighted", "high");
+    state.highlightedEl = null;
+  }
+  if (state.activeAlertBtn) {
+    state.activeAlertBtn.classList.remove("active-alert");
+    state.activeAlertBtn = null;
+  }
+}
+
+function highlightElement(el, level = "medium", btn = null) {
+  clearHighlight();
   if (!el) return;
   el.scrollIntoView({ behavior: "smooth", block: "center" });
-  el.classList.remove("flash-focus");
   void el.offsetWidth;
-  el.classList.add("flash-focus");
+  el.classList.add("is-highlighted");
+  if (level === "high") el.classList.add("high");
+  state.highlightedEl = el;
+  if (btn) {
+    btn.classList.add("active-alert");
+    state.activeAlertBtn = btn;
+  }
+  state.highlightTimer = setTimeout(clearHighlight, 5500);
 }
+
+// Click anywhere outside alerts to clear an active highlight early
+document.addEventListener("click", (e) => {
+  if (state.highlightedEl && !e.target.closest(".risk-btn") && !state.highlightedEl.contains(e.target)) {
+    clearHighlight();
+  }
+});
 
 // Clickable top risk notifications
 function renderRisks() {
@@ -125,7 +164,7 @@ function renderRisks() {
   banner.innerHTML = risks
     .map(
       (r) =>
-        `<button type="button" class="risk-btn ${r.level === "high" ? "high" : ""}" data-target="${esc(r.target || "")}">
+        `<button type="button" class="risk-btn ${r.level === "high" ? "high" : ""}" data-target="${esc(r.target || "")}" data-level="${esc(r.level || "medium")}">
           <span class="risk-dot ${r.level === "high" ? "high" : ""}"></span>
           <strong>${esc(r.source)}:</strong>
           <span>${esc(r.message)}</span>
@@ -135,23 +174,25 @@ function renderRisks() {
     .join("");
 
   banner.querySelectorAll(".risk-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
       const target = btn.dataset.target || "";
+      const level = btn.dataset.level || "medium";
       if (target === "prs:attention") {
         state.prFilter = "attention";
         if (state.data.prs) renderPrs(state.data.prs);
-        flashElement(document.getElementById("prs-open-list"));
+        highlightElement(document.getElementById("prs-open-list"), level, btn);
       } else if (target.startsWith("limits:")) {
         const prov = target.split(":")[1];
-        flashElement(document.getElementById(`quota-${prov}`) || document.getElementById("panel-limits"));
+        highlightElement(document.getElementById(`quota-${prov}`) || document.getElementById("limits-body"), level, btn);
       } else {
-        flashElement(document.getElementById("panel-system"));
+        highlightElement(document.getElementById("panel-system"), level, btn);
       }
     });
   });
 }
 
-// 1. Machine & Services Bento Card (front & center!)
+// 1. Machine & Services (full-width 4-tile strip)
 function renderSystem(res) {
   const body = document.getElementById("system-body");
   const meta = document.getElementById("system-meta");
@@ -166,7 +207,7 @@ function renderSystem(res) {
     ? `${d.tailscale.dnsName}:${window.location.port || "2300"}`
     : d.hostname;
   hostUrl.textContent = urlStr;
-  meta.textContent = `${d.hostname} · ${d.cpuCores}c`;
+  meta.textContent = `${d.hostname} · ${d.cpuCores} cores · ${d.tailscale?.ipv4 || "local"}`;
 
   const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "";
   const nvme = (d.disks || []).find((x) => x.mount === "/");
@@ -183,38 +224,38 @@ function renderSystem(res) {
 
   body.innerHTML = `
     <div class="sys-cell">
-      <div class="sys-top"><span>Uptime</span><span>load ${d.load.m1}</span></div>
+      <div class="sys-top"><span>Uptime &amp; Load</span><span>1m ${d.load.m1}</span></div>
       <div class="sys-val">${esc(d.uptimeHuman)}</div>
       <div class="sys-sub">5m ${d.load.m5} · 15m ${d.load.m15}</div>
     </div>
 
     <div class="sys-cell">
-      <div class="sys-top"><span>RAM</span><span>${d.memory.usedPct}%</span></div>
+      <div class="sys-top"><span>Memory (RAM)</span><span>${d.memory.usedPct}% used</span></div>
       <div class="sys-val">${fmtBytes(d.memory.usedBytes)}</div>
-      <div class="sys-sub">of ${fmtBytes(d.memory.totalBytes)} (${fmtBytes(d.memory.availableBytes)} avail)</div>
+      <div class="sys-sub">of ${fmtBytes(d.memory.totalBytes)} (${fmtBytes(d.memory.availableBytes)} free)</div>
       <div class="sys-bar"><span class="${memCls}" style="width:${d.memory.usedPct}%"></span></div>
     </div>
 
     <div class="sys-cell">
-      <div class="sys-top"><span>NVMe</span><span>${diskPrimary ? `${diskPrimary.usedPct}%` : "—"}</span></div>
-      <div class="sys-val">${diskPrimary ? fmtBytes(diskPrimary.freeBytes) : "—"}</div>
-      <div class="sys-sub">${proj ? `projects ${proj.usedPct}% (${fmtBytes(proj.freeBytes)} free)` : "free"}</div>
+      <div class="sys-top"><span>NVMe Storage</span><span>${diskPrimary ? `${diskPrimary.usedPct}% used` : "—"}</span></div>
+      <div class="sys-val">${diskPrimary ? `${fmtBytes(diskPrimary.freeBytes)} free` : "—"}</div>
+      <div class="sys-sub">${proj ? `/mnt/projects ${proj.usedPct}% (${fmtBytes(proj.freeBytes)} free)` : "root mount"}</div>
       ${diskPrimary ? `<div class="sys-bar"><span class="${diskCls}" style="width:${diskPrimary.usedPct}%"></span></div>` : ""}
     </div>
 
     <div class="sys-cell">
-      <div class="sys-top"><span>Services</span><span>systemd</span></div>
+      <div class="sys-top"><span>Services</span><span>systemd --user</span></div>
       <div class="svc-inline">${svcsHtml}</div>
-      <div class="sys-sub">${esc(d.tailscale?.ipv4 || "local")}</div>
+      <div class="sys-sub">${esc(d.tailscale?.dnsName || d.hostname)}</div>
     </div>
   `;
 }
 
-// 2. Provider Quotas Bento Rail
+// 2. Individual Provider Limit Cards (4 dedicated cards)
 function renderLimits(res) {
   const body = document.getElementById("limits-body");
   if (!res?.ok || !res.data) {
-    body.innerHTML = `<div class="muted-note warn">Failed to load limits: ${esc(res?.error || "unknown")}</div>`;
+    body.innerHTML = `<div class="card span-12"><div class="muted-note warn">Failed to load limits: ${esc(res?.error || "unknown")}</div></div>`;
     return;
   }
 
@@ -227,13 +268,29 @@ function renderLimits(res) {
 
       if (!d) {
         return `
-          <div class="q-block" id="quota-${esc(p.id)}">
-            <div class="q-head">
-              <span class="q-name"><span class="swatch" style="background:${color}"></span>${esc(p.id)}</span>
-              <span class="q-age">${esc(age)}</span>
+          <article class="provider-card" id="quota-${esc(p.id)}" style="--prov-color:${color}">
+            <div class="p-head">
+              <span class="p-name"><span class="swatch" style="background:${color}"></span>${esc(p.id)}</span>
+              <span class="p-age">${esc(age)}</span>
             </div>
             <div class="muted-note warn">${esc(p.error || "Unavailable")}</div>
-          </div>`;
+          </article>`;
+      }
+
+      // Determine overall provider health badge from lowest remaining %
+      const allWindows = (d.groups || []).flatMap((g) => g.windows || []);
+      const minRem = allWindows.length ? Math.min(...allWindows.map((w) => w.remainingPct)) : 100;
+      let statusCls = "ok";
+      let statusTxt = "Healthy";
+      if (minRem <= 0) {
+        statusCls = "bad";
+        statusTxt = "Depleted";
+      } else if (minRem <= 15) {
+        statusCls = "bad";
+        statusTxt = "Low";
+      } else if (minRem <= 30) {
+        statusCls = "warn";
+        statusTxt = "Watch";
       }
 
       const groupsHtml = (d.groups || [])
@@ -241,46 +298,57 @@ function renderLimits(res) {
           const rows = (g.windows || [])
             .map((w) => {
               const barColor = w.remainingPct <= 15 ? "var(--danger)" : w.remainingPct <= 30 ? "var(--amber)" : color;
+              const valCls = w.remainingPct <= 15 ? "bad" : w.remainingPct <= 30 ? "warn" : "";
               const expRem = w.pace?.expectedRemainingPct;
               const paceTick =
                 expRem != null
-                  ? `<div class="q-pace" style="left:${Math.min(99, Math.max(1, expRem))}%" title="Expected remaining: ${expRem}%"></div>`
+                  ? `<div class="q-pace" style="left:${Math.min(99, Math.max(1, expRem))}%" title="Expected remaining at even pace: ${expRem}%"></div>`
                   : "";
-              const resetTxt = w.resetsIn ? ` · ${w.resetsIn}` : "";
+              const resetTxt = w.resetsIn ? `resets in ${w.resetsIn}` : "";
+              const paceTxt = expRem != null ? `pace ${Math.round(expRem)}%` : "";
+
               return `
                 <div class="q-bar-item">
                   <div class="q-bar-top">
                     <span class="q-bar-lbl">${esc(w.label)}</span>
-                    <span class="q-bar-val"><strong>${w.remainingPct.toFixed(0)}%</strong>${esc(resetTxt)}</span>
+                    <span class="q-bar-val ${valCls}">${w.remainingPct.toFixed(0)}%</span>
                   </div>
                   <div class="q-track">
                     <div class="q-fill" style="width:${w.remainingPct}%;background:${barColor}"></div>
                     ${paceTick}
                   </div>
+                  ${
+                    resetTxt || paceTxt
+                      ? `<div class="q-bar-sub"><span>${esc(resetTxt)}</span><span>${esc(paceTxt)}</span></div>`
+                      : ""
+                  }
                 </div>`;
             })
             .join("");
 
           const title = (d.groups || []).length > 1 ? `<div class="q-group-label">${esc(g.name)}</div>` : "";
-          return `${title}${rows}`;
+          return `<div class="p-group">${title}${rows}</div>`;
         })
         .join("");
 
       const warn = p.warning ? `<div class="muted-note warn">${esc(p.warning)}</div>` : "";
       return `
-        <div class="q-block" id="quota-${esc(p.id)}">
-          <div class="q-head">
-            <span class="q-name"><span class="swatch" style="background:${color}"></span>${esc(d.name)}</span>
-            <span class="q-age">${esc(p.stale ? `stale · ${age}` : age)}</span>
+        <article class="provider-card" id="quota-${esc(p.id)}" style="--prov-color:${color}">
+          <div class="p-head">
+            <span class="p-name"><span class="swatch" style="background:${color}"></span>${esc(d.name)}</span>
+            <div class="p-meta-right">
+              <span class="p-status ${statusCls}">${statusTxt}</span>
+              <span class="p-age">${esc(p.stale ? `stale · ${age}` : age)}</span>
+            </div>
           </div>
-          ${groupsHtml}
+          <div class="p-groups">${groupsHtml}</div>
           ${warn}
-        </div>`;
+        </article>`;
     })
     .join("");
 }
 
-// 3. PR Growth + Hero Card #1 (Open PRs defaults to Needs Attention)
+// 3. PR Growth + Hero Card #1
 function renderPrs(res) {
   const chart = document.getElementById("prs-chart");
   const openWrap = document.getElementById("prs-open-list");
@@ -310,6 +378,7 @@ function renderPrs(res) {
   if (state.prMode === "cumulative") {
     renderAreaLineChart(chart, {
       data: d.series || [],
+      height: 230,
       series: [
         { key: "cumulativeCreated", label: "Created", color: COLORS.claude, area: true },
         { key: "cumulativeMerged", label: "Merged", color: COLORS.codex, area: false },
@@ -319,6 +388,7 @@ function renderPrs(res) {
   } else {
     renderStackedBarChart(chart, {
       data: d.series || [],
+      height: 230,
       series: [
         { key: "merged", label: "Merged", color: COLORS.codex },
         { key: "created", label: "Created", color: COLORS.claude },
@@ -373,9 +443,10 @@ function renderPrs(res) {
   });
 }
 
-// 4. Orchestration + Hero Card #2
+// 4. Orchestration + Hero Card #2 (trimmed leading zeros + Daily Bars default)
 function renderSessions(res) {
   const chart = document.getElementById("sessions-chart");
+  const kpisWrap = document.getElementById("sessions-kpis");
   const shareWrap = document.getElementById("sessions-providers");
   const meta = document.getElementById("sessions-meta");
 
@@ -397,17 +468,48 @@ function renderSessions(res) {
   sesChip.className = "hero-chip accent";
   document.getElementById("hero-ses-sub").textContent = `${threads.toLocaleString()} threads · ${sessions.toLocaleString()} sessions · ${s.activeRuns} active`;
 
-  meta.textContent = `${windowLabel()} · +${s.todaySubagents} today`;
+  kpisWrap.innerHTML = `
+    <div class="orch-kpi"><span class="orch-kpi-lbl">Sub-agents</span><span class="orch-kpi-val">${subagents.toLocaleString()}</span></div>
+    <div class="orch-kpi"><span class="orch-kpi-lbl">Threads</span><span class="orch-kpi-val">${threads.toLocaleString()}</span></div>
+    <div class="orch-kpi"><span class="orch-kpi-lbl">Sessions</span><span class="orch-kpi-val">${sessions.toLocaleString()}</span></div>
+    <div class="orch-kpi"><span class="orch-kpi-lbl">Active Runs</span><span class="orch-kpi-val">${s.activeRuns}</span></div>
+  `;
 
-  renderAreaLineChart(chart, {
-    data: d.daily || [],
-    series: [
-      { key: "subagents", label: "Sub-agents", color: COLORS.antigravity, area: true },
-      { key: "threads", label: "Threads", color: COLORS.claude, area: false },
-      { key: "sessions", label: "Sessions", color: COLORS.cursor, area: false },
-    ],
-    formatY: (v) => String(Math.round(v)),
-  });
+  // Trim dead flat leading-zero days so the chart fills the canvas cleanly
+  const rawDaily = d.daily || [];
+  const firstActiveIdx = rawDaily.findIndex(
+    (pt) => (pt.subagents || 0) > 0 || (pt.threads || 0) > 0 || (pt.sessions || 0) > 0
+  );
+  let chartData = rawDaily;
+  let trimmedNote = "";
+  if (firstActiveIdx > 1) {
+    chartData = rawDaily.slice(firstActiveIdx - 1);
+    trimmedNote = ` · active since ${shortDate(rawDaily[firstActiveIdx].date)}`;
+  }
+
+  meta.textContent = `${windowLabel()} · +${s.todaySubagents} today${trimmedNote}`;
+
+  const orchSeries = [
+    { key: "subagents", label: "Sub-agents", color: COLORS.antigravity, area: true },
+    { key: "threads", label: "Threads", color: COLORS.claude, area: false },
+    { key: "sessions", label: "Sessions", color: COLORS.cursor, area: false },
+  ];
+
+  if (state.sessionsMode === "bars") {
+    renderStackedBarChart(chart, {
+      data: chartData,
+      height: 235,
+      series: orchSeries,
+      formatY: (v) => String(Math.round(v)),
+    });
+  } else {
+    renderAreaLineChart(chart, {
+      data: chartData,
+      height: 235,
+      series: orchSeries,
+      formatY: (v) => String(Math.round(v)),
+    });
+  }
 
   const entries = Object.entries(d.byProvider?.threads || {});
   const total = entries.reduce((acc, [, v]) => acc + v, 0) || 1;
@@ -462,11 +564,11 @@ function renderCcusage(res) {
   renderStackedBarChart(chart, {
     data: flat,
     series,
-    height: 205,
+    height: 230,
     formatY: state.ccusageMode === "tokens" ? fmtTokens : fmtUsd,
   });
 
-  // Always-visible Top Models bento card (includes claude-fable-5-2, claude-opus-5-5, etc.)
+  // Always-visible Top Models bento card
   const models = (d.topModels || []).filter((m) => m.cost > 0 || m.tokens > 0).slice(0, 7);
   if (!models.length) {
     modelsEl.innerHTML = `<div class="muted-note">No model breakdown available.</div>`;
@@ -479,7 +581,7 @@ function renderCcusage(res) {
         return `
           <div class="model-item">
             <div class="model-top">
-              <span class="model-name" title="${esc(m.model)} (${esc(m.agent)})"><span class="swatch" style="background:${color};margin-right:6px"></span>${esc(m.model)}</span>
+              <span class="model-name" title="${esc(m.model)} (${esc(m.agent)})"><span class="swatch" style="background:${color};margin-right:7px"></span>${esc(m.model)}</span>
               <span class="model-val"><strong>${m.cost > 0 ? fmtUsd(m.cost) : "unpriced"}</strong> · ${fmtTokens(m.tokens)}</span>
             </div>
             <div class="model-track"><span style="width:${pct}%;background:${color}"></span></div>
@@ -545,7 +647,7 @@ function renderSidePanel() {
       .map((p) => {
         const wp = winByProv[p.provider] || { cost: 0, tokens: 0 };
         return `<tr>
-          <td><span class="swatch" style="background:${COLORS[p.provider] || COLORS.other};margin-right:6px"></span>${esc(p.provider)}</td>
+          <td><span class="swatch" style="background:${COLORS[p.provider] || COLORS.other};margin-right:7px"></span>${esc(p.provider)}</td>
           <td>${fmtUsd(p.today.cost)}<span class="sub-num">${fmtTokens(p.today.tokens)}</span></td>
           <td>${fmtUsd(wp.cost)}<span class="sub-num">${fmtTokens(wp.tokens)}</span></td>
         </tr>`;
@@ -574,10 +676,10 @@ function renderSidePanel() {
   }
   renderAreaLineChart(body, {
     data: eff.series,
-    height: 195,
+    height: 220,
     series: [
       { key: "rolling", label: "Cumulative $/PR", color: COLORS.codex, area: true },
-      { key: "daily", label: "Daily $/PR", color: COLORS.claude, area: false, width: 1.5 },
+      { key: "daily", label: "Daily $/PR", color: COLORS.claude, area: false, width: 1.8 },
     ],
     formatY: fmtUsd,
   });
@@ -632,11 +734,12 @@ document.getElementById("refresh-all").addEventListener("click", () => loadAll(t
 document.querySelectorAll("[data-refresh]").forEach((btn) => {
   btn.addEventListener("click", async () => {
     const t = btn.dataset.refresh;
+    const orig = btn.textContent;
     btn.disabled = true;
     btn.textContent = "…";
     await loadEndpoint(t, true);
     btn.disabled = false;
-    btn.textContent = "Refresh";
+    btn.textContent = orig;
   });
 });
 
@@ -656,6 +759,14 @@ document.getElementById("pr-mode-selector").addEventListener("click", (e) => {
   state.prMode = btn.dataset.mode;
   document.querySelectorAll("#pr-mode-selector button").forEach((b) => b.classList.toggle("active", b === btn));
   if (state.data.prs) renderPrs(state.data.prs);
+});
+
+document.getElementById("sessions-mode-selector").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-mode]");
+  if (!btn) return;
+  state.sessionsMode = btn.dataset.mode;
+  document.querySelectorAll("#sessions-mode-selector button").forEach((b) => b.classList.toggle("active", b === btn));
+  if (state.data.sessions) renderSessions(state.data.sessions);
 });
 
 document.getElementById("ccusage-mode-selector").addEventListener("click", (e) => {
