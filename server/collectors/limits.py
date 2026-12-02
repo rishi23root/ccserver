@@ -15,9 +15,8 @@ from server.cache import OnDemandCache
 from server.config import (
     CLAUDE_CREDS_PATH,
     CODEX_AUTH_PATH,
-    CURSOR_CACHE_PATH,
+    CURSOR_AUTH_PATH,
     CURSOR_CLI_CONFIG_PATH,
-    IST,
     TTL_LIMITS_AGY,
     TTL_LIMITS_CLAUDE,
     TTL_LIMITS_CODEX,
@@ -49,10 +48,16 @@ def _compute_pace(reset_ts: float | None, window_seconds: float | None, used_pct
     now = time.time()
     remaining_secs = max(0.0, reset_ts - now)
     elapsed_secs = max(0.0, window_seconds - remaining_secs)
-    expected_pct = round(min(100.0, max(0.0, (elapsed_secs / window_seconds) * 100.0)), 1)
-    delta = round(used_pct - expected_pct, 1)
+    expected_used_pct = round(min(100.0, max(0.0, (elapsed_secs / window_seconds) * 100.0)), 1)
+    expected_remaining_pct = round(100.0 - expected_used_pct, 1)
+    delta = round(used_pct - expected_used_pct, 1)
     status = "ahead" if delta > 12 else ("under" if delta < -12 else "on_pace")
-    return {"expectedPct": expected_pct, "deltaPct": delta, "status": status}
+    return {
+        "expectedUsedPct": expected_used_pct,
+        "expectedRemainingPct": expected_remaining_pct,
+        "deltaPct": delta,
+        "status": status,
+    }
 
 
 def _format_reset_in(reset_ts: float | None) -> str | None:
@@ -273,40 +278,63 @@ def _fetch_claude() -> dict[str, Any]:
 
 
 def _fetch_cursor() -> dict[str, Any]:
-    if not CURSOR_CACHE_PATH.exists():
-        raise RuntimeError("Cursor local usage cache not found")
-    raw = json.loads(CURSOR_CACHE_PATH.read_text(encoding="utf-8"))
-    accounts = raw.get("accounts") or {}
-    if not accounts:
-        raise RuntimeError("No Cursor accounts in cache")
+    if not CURSOR_AUTH_PATH.exists():
+        raise RuntimeError("Cursor auth not found (~/.config/cursor/auth.json)")
+    auth = json.loads(CURSOR_AUTH_PATH.read_text(encoding="utf-8"))
+    token = auth.get("accessToken") or auth.get("access_token")
+    if not token:
+        raise RuntimeError("Cursor accessToken missing")
 
-    acct = next(iter(accounts.values()))
-    records = acct.get("records") or []
-    fetched_ms = acct.get("fetchedAtMs")
+    req = urllib.request.Request(
+        "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
+        data=b"{}",
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Connect-Protocol-Version": "1",
+            "User-Agent": "ccserver/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        retry_after = e.headers.get("Retry-After")
+        ra_val = float(retry_after) if retry_after and retry_after.isdigit() else None
+        if e.code == 429:
+            raise RateLimitError("Cursor usage API rate limited (429)", retry_after=ra_val or 180)
+        raise RuntimeError(f"Cursor HTTP {e.code}")
 
-    now_ist = datetime.now(IST)
-    today_start = now_ist.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000
-    d7_start = (now_ist.timestamp() - 7 * 86400) * 1000
-    d30_start = (now_ist.timestamp() - 30 * 86400) * 1000
+    start_ms = float(data.get("billingCycleStart") or 0)
+    end_ms = float(data.get("billingCycleEnd") or 0)
+    reset_ts = end_ms / 1000.0 if end_ms > 0 else None
+    win_secs = (end_ms - start_ms) / 1000.0 if (end_ms > start_ms > 0) else 30 * 86400
 
-    today_cost = d7_cost = d30_cost = 0.0
-    today_tok = d7_tok = d30_tok = 0
-    for rec in records:
-        if not isinstance(rec, list) or len(rec) < 8:
+    pu = data.get("planUsage") or {}
+    windows: list[dict[str, Any]] = []
+    for field, label in (
+        ("totalPercentUsed", "Included Total"),
+        ("autoPercentUsed", "Auto Models"),
+        ("apiPercentUsed", "API / Named"),
+    ):
+        val = pu.get(field)
+        if val is None:
             continue
-        ts_ms = rec[0]
-        if ts_ms < d30_start:
-            continue
-        toks = int(rec[3] or 0) + int(rec[4] or 0) + int(rec[5] or 0) + int(rec[6] or 0)
-        cost = float(rec[7] or 0.0)
-        d30_cost += cost
-        d30_tok += toks
-        if ts_ms >= d7_start:
-            d7_cost += cost
-            d7_tok += toks
-        if ts_ms >= today_start:
-            today_cost += cost
-            today_tok += toks
+        used_pct = round(max(0.0, min(100.0, float(val))), 1)
+        remaining_pct = round(max(0.0, 100.0 - used_pct), 1)
+        windows.append(
+            {
+                "id": f"cursor-{field}",
+                "label": label,
+                "window": "monthly",
+                "usedPct": used_pct,
+                "remainingPct": remaining_pct,
+                "resetAt": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat() if reset_ts else None,
+                "resetsIn": _format_reset_in(reset_ts),
+                "pace": _compute_pace(reset_ts, win_secs, used_pct),
+            }
+        )
 
     email = None
     if CURSOR_CLI_CONFIG_PATH.exists():
@@ -319,20 +347,9 @@ def _fetch_cursor() -> dict[str, Any]:
     return {
         "id": "cursor",
         "name": "Cursor",
-        "plan": email or "Cursor Account",
-        "source": "T3 Cursor cache",
-        "kind": "spend",
-        "syncedAt": datetime.fromtimestamp(fetched_ms / 1000.0, tz=timezone.utc).isoformat() if fetched_ms else None,
-        "metrics": {
-            "todayCost": round(today_cost, 2),
-            "todayTokens": today_tok,
-            "d7Cost": round(d7_cost, 2),
-            "d7Tokens": d7_tok,
-            "d30Cost": round(d30_cost, 2),
-            "d30Tokens": d30_tok,
-            "totalRecords": len(records),
-        },
-        "groups": [],
+        "plan": email or "Cursor Pro",
+        "source": "cursor GetCurrentPeriodUsage",
+        "groups": [{"name": "Cursor Plan", "windows": windows}],
     }
 
 

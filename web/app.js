@@ -103,63 +103,51 @@ function renderRisks() {
     .join("");
 }
 
-// 1. Render System
+function windowLabel() {
+  return state.days === "all" ? "All time" : `Last ${state.days}d`;
+}
+
+// 1. Render Compact System Strip
 function renderSystem(res) {
   const body = document.getElementById("system-body");
-  const meta = document.getElementById("system-meta");
   const sub = document.getElementById("host-subtitle");
 
   if (!res?.ok || !res.data) {
-    body.innerHTML = `<div class="limit-note warn">Failed to load system metrics: ${escapeHtml(res?.error || "unknown")}</div>`;
+    body.innerHTML = `<span class="sys-item" style="color:var(--amber)">System error: ${escapeHtml(res?.error || "unknown")}</span>`;
     return;
   }
   const d = res.data;
   const ts = d.tailscale?.dnsName ? `${d.tailscale.dnsName}` : d.hostname;
-  sub.textContent = `${ts} · up ${d.uptimeHuman} · load ${d.load.m1}`;
-  meta.textContent = `Kernel ${d.kernel} · ${d.cpuCores} cores · updated ${fmtAge(res.ageSeconds)}`;
+  sub.textContent = `${ts} · on-demand telemetry`;
 
-  const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "ok";
-  const diskHtml = (d.disks || [])
-    .map((dk) => {
-      const cls = dk.usedPct >= 90 ? "high" : dk.usedPct >= 75 ? "warn" : "ok";
-      return `
-        <div class="stat-tile">
-          <div class="stat-label"><span>${escapeHtml(dk.label)}</span><span>${dk.usedPct}%</span></div>
-          <div class="stat-value">${fmtBytes(dk.freeBytes)}</div>
-          <div class="stat-sub">free of ${fmtBytes(dk.totalBytes)}</div>
-          <div class="mini-bar"><span class="${cls}" style="width:${dk.usedPct}%"></span></div>
-        </div>`;
-    })
-    .join("");
+  const disksHtml = (d.disks || [])
+    .map(
+      (dk) =>
+        `<span class="sys-item">${escapeHtml(dk.mount === "/" ? "NVMe" : "Projects")} <strong>${dk.usedPct}%</strong> (${fmtBytes(dk.freeBytes)} free)</span>`
+    )
+    .join(`<span class="sys-sep">·</span>`);
 
   const svcsHtml = (d.services || [])
     .map(
       (s) =>
-        `<div class="svc-row"><span><span class="dot ${s.active ? "up" : "down"}"></span>${escapeHtml(s.name.replace(".service", ""))}</span><span style="color:var(--ink-muted)">${escapeHtml(s.state)}</span></div>`
+        `<span class="sys-item"><span class="dot ${s.active ? "up" : "down"}"></span>${escapeHtml(s.name.replace(".service", ""))}</span>`
     )
     .join("");
 
   body.innerHTML = `
-    <div class="stat-tile">
-      <div class="stat-label"><span>Uptime</span><span>${escapeHtml(d.hostname)}</span></div>
-      <div class="stat-value">${escapeHtml(d.uptimeHuman)}</div>
-      <div class="stat-sub">load ${d.load.m1} · ${d.load.m5} · ${d.load.m15}</div>
-    </div>
-    <div class="stat-tile">
-      <div class="stat-label"><span>Memory</span><span>${d.memory.usedPct}%</span></div>
-      <div class="stat-value">${fmtBytes(d.memory.usedBytes)}</div>
-      <div class="stat-sub">${fmtBytes(d.memory.availableBytes)} avail / ${fmtBytes(d.memory.totalBytes)}</div>
-      <div class="mini-bar"><span class="${memCls}" style="width:${d.memory.usedPct}%"></span></div>
-    </div>
-    ${diskHtml}
-    <div class="stat-tile">
-      <div class="stat-label"><span>Services</span><span>systemd</span></div>
-      <div class="svc-list">${svcsHtml}</div>
-    </div>
+    <span class="sys-item">Up <strong>${escapeHtml(d.uptimeHuman)}</strong></span>
+    <span class="sys-sep">·</span>
+    <span class="sys-item">Load <strong>${d.load.m1}</strong> / ${d.cpuCores}c</span>
+    <span class="sys-sep">·</span>
+    <span class="sys-item">RAM <strong>${d.memory.usedPct}%</strong> (${fmtBytes(d.memory.usedBytes)} / ${fmtBytes(d.memory.totalBytes)})</span>
+    <span class="sys-sep">·</span>
+    ${disksHtml}
+    <span class="sys-sep">·</span>
+    ${svcsHtml}
   `;
 }
 
-// 2. Render Provider Limits
+// 2. Render Compact Provider Limits (remaining % bar + remaining pace tick)
 function renderLimits(res) {
   const body = document.getElementById("limits-body");
   const meta = document.getElementById("limits-meta");
@@ -169,7 +157,7 @@ function renderLimits(res) {
   }
 
   const providers = res.data.providers || [];
-  meta.textContent = `Antigravity, Codex, Claude & Cursor · cached per provider`;
+  meta.textContent = `Remaining quota · vertical tick = expected remaining for time left`;
 
   body.innerHTML = providers
     .map((p) => {
@@ -181,27 +169,10 @@ function renderLimits(res) {
         return `
           <div class="limit-card">
             <div class="limit-head">
-              <div class="limit-title"><span class="legend-swatch" style="background:${color}"></span>${escapeHtml(p.id.toUpperCase())}</div>
+              <div class="limit-title"><span class="legend-swatch" style="background:${color}"></span>${escapeHtml(p.id)}</div>
               <span class="limit-badge">${escapeHtml(ageBadge)}</span>
             </div>
-            <div class="limit-note warn">${escapeHtml(p.error || "No quota snapshot available yet.")}</div>
-          </div>`;
-      }
-
-      if (d.kind === "spend" && d.metrics) {
-        const m = d.metrics;
-        return `
-          <div class="limit-card">
-            <div class="limit-head">
-              <div class="limit-title"><span class="legend-swatch" style="background:${color}"></span>${escapeHtml(d.name)}</div>
-              <span class="limit-badge">${escapeHtml(ageBadge)}</span>
-            </div>
-            <div class="limit-note">${escapeHtml(d.plan || "")}</div>
-            <div class="cursor-metrics">
-              <div class="cursor-m"><div class="lbl">Today</div><div class="val">${fmtUsd(m.todayCost)}</div><div class="sub">${fmtTokens(m.todayTokens)}</div></div>
-              <div class="cursor-m"><div class="lbl">7 Days</div><div class="val">${fmtUsd(m.d7Cost)}</div><div class="sub">${fmtTokens(m.d7Tokens)}</div></div>
-              <div class="cursor-m"><div class="lbl">30 Days</div><div class="val">${fmtUsd(m.d30Cost)}</div><div class="sub">${fmtTokens(m.d30Tokens)}</div></div>
-            </div>
+            <div class="limit-note warn">${escapeHtml(p.error || "No quota snapshot yet.")}</div>
           </div>`;
       }
 
@@ -210,19 +181,20 @@ function renderLimits(res) {
           const rows = (g.windows || [])
             .map((w) => {
               const barColor = w.remainingPct <= 15 ? "var(--danger)" : w.remainingPct <= 30 ? "var(--amber)" : color;
+              const expRem = w.pace?.expectedRemainingPct;
               const paceTick =
-                w.pace && w.pace.expectedPct != null
-                  ? `<div class="quota-pace" style="left:${Math.min(99, Math.max(1, w.pace.expectedPct))}%" title="Expected elapsed: ${w.pace.expectedPct}%"></div>`
+                expRem != null
+                  ? `<div class="quota-pace" style="left:${Math.min(99, Math.max(1, expRem))}%" title="Expected remaining for time left: ${expRem}%"></div>`
                   : "";
-              const resetTxt = w.resetsIn ? ` · resets ${w.resetsIn}` : "";
+              const resetTxt = w.resetsIn ? ` · ${w.resetsIn}` : "";
               return `
                 <div class="quota-row">
                   <div class="quota-top">
                     <span class="quota-name">${escapeHtml(w.label)}</span>
-                    <span class="quota-nums"><strong>${w.remainingPct.toFixed(0)}% left</strong>${escapeHtml(resetTxt)}</span>
+                    <span class="quota-nums"><strong>${w.remainingPct.toFixed(0)}%</strong>${escapeHtml(resetTxt)}</span>
                   </div>
                   <div class="quota-track">
-                    <div class="quota-fill" style="width:${w.usedPct}%;background:${barColor}"></div>
+                    <div class="quota-fill" style="width:${w.remainingPct}%;background:${barColor}"></div>
                     ${paceTick}
                   </div>
                 </div>`;
@@ -241,7 +213,6 @@ function renderLimits(res) {
             <div class="limit-title"><span class="legend-swatch" style="background:${color}"></span>${escapeHtml(d.name)}</div>
             <span class="limit-badge">${escapeHtml(p.stale ? `stale · ${ageBadge}` : ageBadge)}</span>
           </div>
-          <div class="limit-note">${escapeHtml(d.plan || "")}</div>
           ${groupsHtml}
           ${warnHtml}
         </div>`;
@@ -249,7 +220,7 @@ function renderLimits(res) {
     .join("");
 }
 
-// 3. Render PR Growth
+// 3. Render PR Growth (driven by top timeframe)
 function renderPrs(res) {
   const kpis = document.getElementById("prs-kpis");
   const chart = document.getElementById("prs-chart");
@@ -264,12 +235,18 @@ function renderPrs(res) {
 
   const d = res.data;
   const s = d.summary;
-  meta.textContent = `author:${d.author} · ${s.mergeRatePct}% merge rate · updated ${fmtAge(res.ageSeconds)}`;
+  const isAll = state.days === "all";
+  const createdVal = isAll ? s.totalCreated : s.windowCreated;
+  const mergedVal = isAll ? s.merged : s.windowMerged;
+  const closedVal = isAll ? s.closed : s.windowClosed;
+  const winMergeRate = mergedVal + closedVal > 0 ? ((mergedVal / (mergedVal + closedVal)) * 100).toFixed(0) : s.mergeRatePct;
+
+  meta.textContent = `${windowLabel()} · ${winMergeRate}% merge rate · updated ${fmtAge(res.ageSeconds)}`;
 
   kpis.innerHTML = `
-    <div class="kpi"><div class="kpi-label">Created</div><div class="kpi-val">${s.totalCreated}</div><div class="kpi-sub">+${s.windowCreated} in window</div></div>
-    <div class="kpi"><div class="kpi-label">Merged</div><div class="kpi-val" style="color:var(--sage)">${s.merged}</div><div class="kpi-sub">+${s.windowMerged} in window</div></div>
-    <div class="kpi"><div class="kpi-label">Closed</div><div class="kpi-val" style="color:var(--ink-muted)">${s.closed}</div><div class="kpi-sub">+${s.windowClosed} in window</div></div>
+    <div class="kpi"><div class="kpi-label">Created</div><div class="kpi-val">${createdVal}</div><div class="kpi-sub">${isAll ? "all time" : `${s.totalCreated} total`}</div></div>
+    <div class="kpi"><div class="kpi-label">Merged</div><div class="kpi-val" style="color:var(--sage)">${mergedVal}</div><div class="kpi-sub">${isAll ? `${s.mergeRatePct}% rate` : `${s.merged} total`}</div></div>
+    <div class="kpi"><div class="kpi-label">Closed</div><div class="kpi-val" style="color:var(--ink-muted)">${closedVal}</div><div class="kpi-sub">${isAll ? "unmerged" : `${s.closed} total`}</div></div>
     <div class="kpi"><div class="kpi-label">Open Now</div><div class="kpi-val" style="color:var(--accent)">${s.open}</div><div class="kpi-sub">${s.failingCiOpen ? `${s.failingCiOpen} CI fail` : "checks clean"}</div></div>
   `;
 
@@ -356,13 +333,14 @@ function renderSessions(res) {
 
   const d = res.data;
   const s = d.summary;
-  meta.textContent = `${s.activeRuns} active run${s.activeRuns === 1 ? "" : "s"} · ${s.orchestrationLeverage}× sub-agents/thread · updated ${fmtAge(res.ageSeconds)}`;
+  const isAll = state.days === "all";
+  meta.textContent = `${windowLabel()} · ${s.activeRuns} active · ${s.orchestrationLeverage}× sub-agents/thread`;
 
   kpis.innerHTML = `
-    <div class="kpi"><div class="kpi-label">Threads</div><div class="kpi-val">${s.totalThreads.toLocaleString()}</div><div class="kpi-sub">+${s.todayThreads} today</div></div>
-    <div class="kpi"><div class="kpi-label">Sessions</div><div class="kpi-val">${s.totalSessions.toLocaleString()}</div><div class="kpi-sub">+${s.todaySessions} today</div></div>
-    <div class="kpi"><div class="kpi-label">Sub-agents</div><div class="kpi-val" style="color:var(--violet)">${s.totalSubagents.toLocaleString()}</div><div class="kpi-sub">+${s.todaySubagents} today</div></div>
-    <div class="kpi"><div class="kpi-label">Total Runs</div><div class="kpi-val">${s.totalRuns.toLocaleString()}</div><div class="kpi-sub">${s.activeRuns} running now</div></div>
+    <div class="kpi"><div class="kpi-label">Threads</div><div class="kpi-val">${(isAll ? s.totalThreads : s.windowThreads).toLocaleString()}</div><div class="kpi-sub">+${s.todayThreads} today</div></div>
+    <div class="kpi"><div class="kpi-label">Sessions</div><div class="kpi-val">${(isAll ? s.totalSessions : s.windowSessions).toLocaleString()}</div><div class="kpi-sub">+${s.todaySessions} today</div></div>
+    <div class="kpi"><div class="kpi-label">Sub-agents</div><div class="kpi-val" style="color:var(--violet)">${(isAll ? s.totalSubagents : s.windowSubagents).toLocaleString()}</div><div class="kpi-sub">+${s.todaySubagents} today</div></div>
+    <div class="kpi"><div class="kpi-label">Runs</div><div class="kpi-val">${(isAll ? s.totalRuns : s.windowRuns).toLocaleString()}</div><div class="kpi-sub">${s.activeRuns} running now</div></div>
   `;
 
   renderAreaLineChart(chart, {
@@ -395,7 +373,9 @@ function renderCcusage(res) {
 
   const d = res.data;
   const t = d.totals;
-  meta.textContent = `Today ${fmtUsd(t.today.cost)} (${fmtTokens(t.today.tokens)}) · 7d ${fmtUsd(t.d7.cost)} · updated ${fmtAge(res.ageSeconds)}`;
+  const winTotal = d.windowTotal || t.all;
+  const winByProv = d.windowByProvider || {};
+  meta.textContent = `${windowLabel()} · ${fmtUsd(winTotal.cost)} (${fmtTokens(winTotal.tokens)}) · updated ${fmtAge(res.ageSeconds)}`;
 
   const order = d.providerOrder || [];
   const metricKey = state.ccusageMode === "tokens" ? "tokens" : "cost";
@@ -421,15 +401,15 @@ function renderCcusage(res) {
   });
 
   const rowsHtml = (d.providers || [])
-    .map(
-      (p) => `
+    .map((p) => {
+      const wp = winByProv[p.provider] || { cost: 0, tokens: 0 };
+      return `
       <tr>
         <td><span class="legend-swatch" style="background:${PROVIDER_COLORS[p.provider] || "#989387"};display:inline-block;margin-right:6px"></span>${escapeHtml(p.provider)}</td>
         <td>${fmtUsd(p.today.cost)}<div style="color:var(--ink-faint);font-size:10.5px">${fmtTokens(p.today.tokens)}</div></td>
-        <td>${fmtUsd(p.d7.cost)}<div style="color:var(--ink-faint);font-size:10.5px">${fmtTokens(p.d7.tokens)}</div></td>
-        <td>${fmtUsd(p.all.cost)}<div style="color:var(--ink-faint);font-size:10.5px">${fmtTokens(p.all.tokens)}</div></td>
-      </tr>`
-    )
+        <td>${fmtUsd(wp.cost)}<div style="color:var(--ink-faint);font-size:10.5px">${fmtTokens(wp.tokens)}</div></td>
+      </tr>`;
+    })
     .join("");
 
   tableWrap.innerHTML = `
@@ -438,8 +418,7 @@ function renderCcusage(res) {
         <tr>
           <th>Provider</th>
           <th>Today</th>
-          <th>Last 7d</th>
-          <th>All Time</th>
+          <th>${escapeHtml(windowLabel())}</th>
         </tr>
       </thead>
       <tbody>
@@ -447,8 +426,7 @@ function renderCcusage(res) {
         <tr class="total-row">
           <td>Total</td>
           <td>${fmtUsd(t.today.cost)}<div style="color:var(--ink-faint);font-size:10.5px">${fmtTokens(t.today.tokens)}</div></td>
-          <td>${fmtUsd(t.d7.cost)}<div style="color:var(--ink-faint);font-size:10.5px">${fmtTokens(t.d7.tokens)}</div></td>
-          <td>${fmtUsd(t.all.cost)}<div style="color:var(--ink-faint);font-size:10.5px">${fmtTokens(t.all.tokens)}</div></td>
+          <td>${fmtUsd(winTotal.cost)}<div style="color:var(--ink-faint);font-size:10.5px">${fmtTokens(winTotal.tokens)}</div></td>
         </tr>
       </tbody>
     </table>
@@ -522,9 +500,8 @@ function renderEfficiency() {
 
   metaEl.textContent = `${dates.length}d overlap · ${totalMerged} merged PRs`;
   kpisEl.innerHTML = `
-    <div class="eff-kpi"><div class="lbl">Window Avg</div><div class="val">${winAvg != null ? fmtUsd(winAvg) : "—"}</div><div class="sub">per merged PR</div></div>
-    <div class="eff-kpi"><div class="lbl">Latest Day</div><div class="val">${todayRatio != null ? fmtUsd(todayRatio) : "—"}</div><div class="sub">${todayMerged} merged · ${fmtUsd(todaySpend)}</div></div>
-    <div class="eff-kpi"><div class="lbl">Window Spend</div><div class="val">${fmtUsd(totalSpend)}</div><div class="sub">${totalMerged} PRs merged</div></div>
+    <div class="eff-kpi"><div class="lbl">${escapeHtml(windowLabel())} Avg</div><div class="val">${winAvg != null ? fmtUsd(winAvg) : "—"}</div><div class="sub">per merged PR</div></div>
+    <div class="eff-kpi"><div class="lbl">Latest Day</div><div class="val">${todayRatio != null ? fmtUsd(todayRatio) : "—"}</div><div class="sub">${todayMerged} merged</div></div>
   `;
 
   if (!series.length) {

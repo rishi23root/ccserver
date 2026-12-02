@@ -19,6 +19,7 @@
 
       <div class="controls">
         <div class="segmented" role="group" aria-label="Time window" id="window-selector">
+          <button type="button" data-days="7">7d</button>
           <button type="button" data-days="14">14d</button>
           <button type="button" data-days="30" class="active">30d</button>
           <button type="button" data-days="90">90d</button>
@@ -38,37 +39,28 @@
 
     <section id="risks-banner" class="risks-banner hidden" aria-live="polite"></section>
 
-    <!-- Row 1: Machine Health Strip -->
-    <section class="panel" id="panel-system">
-      <div class="panel-head">
-        <div>
-          <h2>Machine &amp; Services</h2>
-          <p class="panel-meta" id="system-meta">Loading host metrics…</p>
-        </div>
-        <button type="button" class="btn-mini" data-refresh="system" title="Refresh machine metrics">Refresh</button>
+    <!-- Row 1: Compact Machine & Services Strip -->
+    <section class="sys-strip" id="panel-system">
+      <div class="sys-items" id="system-body">
+        <span class="sys-item">Loading host metrics…</span>
       </div>
-      <div class="system-grid" id="system-body">
-        <div class="skeleton h-16"></div>
-        <div class="skeleton h-16"></div>
-        <div class="skeleton h-16"></div>
-        <div class="skeleton h-16"></div>
-      </div>
+      <button type="button" class="btn-mini" data-refresh="system" title="Refresh machine metrics">Refresh</button>
     </section>
 
-    <!-- Row 2: Provider Usage Limits -->
-    <section class="panel" id="panel-limits">
+    <!-- Row 2: Compact Provider Usage Limits -->
+    <section class="panel panel-compact" id="panel-limits">
       <div class="panel-head">
-        <div>
-          <h2>Provider Usage Limits</h2>
-          <p class="panel-meta" id="limits-meta">On-demand quotas across Antigravity, Codex, Claude &amp; Cursor</p>
+        <div class="inline-head">
+          <h2>Provider Limits</h2>
+          <span class="panel-meta" id="limits-meta">Remaining quota · tick = pace</span>
         </div>
         <button type="button" class="btn-mini" data-refresh="limits" title="Refresh provider limits">Refresh</button>
       </div>
       <div class="limits-grid" id="limits-body">
-        <div class="skeleton h-36"></div>
-        <div class="skeleton h-36"></div>
-        <div class="skeleton h-36"></div>
-        <div class="skeleton h-36"></div>
+        <div class="skeleton h-24"></div>
+        <div class="skeleton h-24"></div>
+        <div class="skeleton h-24"></div>
+        <div class="skeleton h-24"></div>
       </div>
     </section>
 

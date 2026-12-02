@@ -5,6 +5,7 @@ import mimetypes
 import signal
 import sys
 import threading
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +20,7 @@ from server.collectors.system import collect_system
 from server.collectors.t3_sessions import collect_sessions
 from server.config import (
     HOST,
+    IST,
     PORT,
     SNAPSHOT_CACHE_PATH,
     TTL_CCUSAGE,
@@ -105,9 +107,31 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path == "/api/ccusage":
             res = CACHE.get("ccusage", collect_ccusage, ttl=TTL_CCUSAGE, force_refresh=refresh, persist=True)
             days = _parse_days(qs, default=30)
-            if res["ok"] and res["data"] and days > 0:
+            if res["ok"] and res["data"]:
+                all_daily = res["data"].get("daily") or []
+                if days > 0:
+                    cutoff = (datetime.now(IST) - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+                    daily = [r for r in all_daily if r["date"] >= cutoff]
+                else:
+                    daily = all_daily
+                # Compute per-provider window totals for the selected timeframe
+                win_by_prov: dict[str, dict[str, Any]] = {}
+                win_tokens = 0
+                win_cost = 0.0
+                for row in daily:
+                    win_tokens += int(row.get("totalTokens") or 0)
+                    win_cost += float(row.get("totalCost") or 0.0)
+                    for prov, vals in (row.get("byProvider") or {}).items():
+                        cur = win_by_prov.setdefault(prov, {"tokens": 0, "cost": 0.0})
+                        cur["tokens"] += int(vals.get("tokens") or 0)
+                        cur["cost"] += float(vals.get("cost") or 0.0)
+                for cur in win_by_prov.values():
+                    cur["cost"] = round(cur["cost"], 2)
                 sliced = dict(res["data"])
-                sliced["daily"] = (res["data"].get("daily") or [])[-days:]
+                sliced["daily"] = daily
+                sliced["windowDays"] = days
+                sliced["windowByProvider"] = win_by_prov
+                sliced["windowTotal"] = {"tokens": win_tokens, "cost": round(win_cost, 2)}
                 res = dict(res, data=sliced)
             self._send_json(res)
             return

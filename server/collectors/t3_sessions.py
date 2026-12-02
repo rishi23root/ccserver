@@ -159,6 +159,12 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
         ]
 
         leverage = round(total_subagents / top_level_threads, 2) if top_level_threads else 0.0
+        win_threads = sum(pt["threads"] for pt in daily_series)
+        win_top_threads = sum(pt["topThreads"] for pt in daily_series)
+        win_sessions = sum(pt["sessions"] for pt in daily_series)
+        win_subagents = sum(pt["subagents"] for pt in daily_series)
+        win_runs = sum(pt["runs"] for pt in daily_series)
+        win_leverage = round(win_subagents / win_top_threads, 2) if win_top_threads else leverage
 
         return {
             "summary": {
@@ -167,16 +173,20 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
                 "subagentThreads": subagent_threads,
                 "todayThreads": today_threads,
                 "d7Threads": d7_threads,
+                "windowThreads": win_threads,
                 "totalSessions": total_sessions,
                 "todaySessions": today_sessions,
                 "d7Sessions": d7_sessions,
+                "windowSessions": win_sessions,
                 "totalSubagents": total_subagents,
                 "todaySubagents": today_subagents,
                 "d7Subagents": d7_subagents,
+                "windowSubagents": win_subagents,
                 "totalRuns": total_runs,
                 "todayRuns": today_runs,
+                "windowRuns": win_runs,
                 "activeRuns": active_runs,
-                "orchestrationLeverage": leverage,
+                "orchestrationLeverage": win_leverage,
             },
             "byProvider": {
                 "threads": dict(sorted(threads_by_provider.items(), key=lambda kv: kv[1], reverse=True)),
