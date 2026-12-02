@@ -4,6 +4,7 @@ import json
 import mimetypes
 import signal
 import sys
+import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -160,7 +161,7 @@ def run() -> None:
 
     def _shutdown(signum: int, _frame: Any) -> None:
         sys.stderr.write(f"[ccserver] received signal {signum}, shutting down...\n")
-        server.shutdown()
+        threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, _shutdown)
     signal.signal(signal.SIGINT, _shutdown)

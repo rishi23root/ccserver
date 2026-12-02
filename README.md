@@ -20,7 +20,7 @@ A lightweight, strictly on-demand telemetry dashboard for `backroom`, designed i
 
 ```bash
 python3 -m server.app
-# Listening on http://127.0.0.1:6666
+# Listening on http://127.0.0.1:7777
 ```
 
 ## Deploying on `backroom` (systemd + Tailscale Serve)
@@ -31,12 +31,12 @@ cp deploy/ccserver.service ~/.config/systemd/user/ccserver.service
 systemctl --user daemon-reload
 systemctl --user enable --now ccserver.service
 
-# Expose on tailnet-only HTTPS port 6666
-tailscale serve --bg --https=6666 http://127.0.0.1:6666
+# Expose on tailnet-only HTTPS port 7777 (note: 6666 is blocked by browsers as IRC ERR_UNSAFE_PORT)
+tailscale serve --bg --https=7777 http://127.0.0.1:7777
 ```
 
 Access from any device on your tailnet at:
-`https://backroom.angelfish-teeth.ts.net:6666`
+`https://backroom.angelfish-teeth.ts.net:7777`
 
 ## API Endpoints
 

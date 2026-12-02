@@ -10,7 +10,7 @@ DATA_DIR = Path(os.environ.get("CCSERVER_DATA_DIR", ROOT_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 HOST = os.environ.get("CCSERVER_HOST", "127.0.0.1")
-PORT = int(os.environ.get("CCSERVER_PORT", "6666"))
+PORT = int(os.environ.get("CCSERVER_PORT", "7777"))
 
 HOME = Path.home()
 T3_USERDATA_DIR = Path(os.environ.get("T3_USERDATA_DIR", HOME / ".t3" / "userdata"))
