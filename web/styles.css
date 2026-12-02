@@ -1103,19 +1103,19 @@ html, body {
     overflow: hidden;
   }
 
-  /* Header: two rows. Row 1 brand, uptime, theme. Row 2 timeframe, refresh. */
-  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
-  .brand-wrap { grid-column: 1; grid-row: 1; flex-wrap: nowrap; min-width: 0; gap: 8px; }
-  .brand { flex-shrink: 0; }
+  /* Header: two rows. Row 1 brand, uptime (right, beside theme), theme. Row 2 timeframe, pulled-ago, refresh. */
+  .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+  .brand-wrap, .controls { display: contents; }
+  .brand { grid-column: 1; grid-row: 1; flex-shrink: 0; }
   .brand-title { font-size: 18px; }
-  .uptime-pill { min-width: 0; padding: 0 8px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 30px; }
-  .controls { display: contents; }
-  #theme-toggle { grid-column: 2; grid-row: 1; }
-  #window-selector { grid-column: 1; grid-row: 2; display: flex; min-width: 0; }
-  #window-selector button { flex: 1 1 0; min-width: 0; padding: 0 4px; }
-  #refresh-all { grid-column: 2; grid-row: 2; width: 32px; padding: 0; }
+  .uptime-pill { grid-column: 2 / 4; grid-row: 1; justify-self: end; max-width: 100%; min-width: 0; padding: 0 8px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 30px; }
+  #theme-toggle { grid-column: 4; grid-row: 1; }
+  #window-selector { grid-column: 1 / 3; grid-row: 2; display: flex; min-width: 0; }
+  #window-selector button { flex: 1 1 auto; min-width: 0; padding: 0 3px; font-size: 11.5px; }
+  .pull-pill { grid-column: 3; grid-row: 2; padding: 0 7px; font-size: 10px; white-space: nowrap; }
+  .pull-pill .pull-mode, .pull-pill .sep { display: none; }
+  #refresh-all { grid-column: 4; grid-row: 2; width: 32px; padding: 0; }
   #refresh-all span { display: none; }
-  .pull-pill { display: none; }
 
   /* Header controls stay inside their cards */
   .card-head { align-items: flex-start; }
@@ -1131,7 +1131,9 @@ html, body {
 
 /* Very narrow phones: keep the uptime pill whole */
 @media (max-width: 380px) {
+  .topbar { gap: 6px; }
   .brand-title { font-size: 16px; }
   .uptime-pill { padding: 0 6px; font-size: 9.5px; }
-  .brand-wrap { gap: 6px; }
+  .pull-pill { padding: 0 5px; font-size: 9px; }
+  #window-selector button { font-size: 11px; padding: 0 2px; }
 }
