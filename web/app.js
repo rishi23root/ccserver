@@ -325,9 +325,13 @@ function renderLimits(res) {
       const minRem = allWindows.length ? Math.min(...allWindows.map((w) => w.remainingPct)) : 100;
       let statusCls = "ok";
       let statusTxt = "Healthy";
-      if (minRem <= 0) {
+      const emptyCount = allWindows.filter((w) => w.remainingPct <= 0).length;
+      if (allWindows.length && emptyCount === allWindows.length) {
         statusCls = "bad";
         statusTxt = "Depleted";
+      } else if (emptyCount > 0) {
+        statusCls = "warn";
+        statusTxt = "Partial";
       } else if (minRem <= 15) {
         statusCls = "bad";
         statusTxt = "Low";
