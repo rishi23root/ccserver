@@ -109,7 +109,7 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
   let xLabelsSvg = "";
   data.forEach((pt, i) => {
     if (i === 0 || i === data.length - 1 || i % labelEvery === 0) {
-      const anchor = i === 0 ? "start" : i === data.length - 1 ? "end" : "middle";
+      const anchor = data.length === 1 ? "middle" : i === 0 ? "start" : i === data.length - 1 ? "end" : "middle";
       xLabelsSvg += `<text x="${xAt(i)}" y="${H - 5}" text-anchor="${anchor}" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${shortDate(pt.date)}</text>`;
     }
   });
@@ -138,8 +138,17 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
     }
   });
 
+  // A single day has no line to draw: mark each series with a stem and a dot instead.
+  if (data.length === 1) {
+    series.forEach((s, idx) => {
+      const [px, py] = allSeriesPts[idx][0];
+      fillsSvg += `<line x1="${px}" x2="${px}" y1="${py.toFixed(1)}" y2="${(pad.t + ih).toFixed(1)}" stroke="${s.color}" stroke-width="${s.area ? 14 : 3}" stroke-linecap="round" opacity="${s.area ? 0.28 : 0.5}" />`;
+      strokesSvg += `<circle cx="${px}" cy="${py.toFixed(1)}" r="5" fill="${s.color}" stroke="var(--card)" stroke-width="1.8" />`;
+    });
+  }
+
   // Draw primary series (series[0]) last so it renders crisp on top where lines overlap
-  for (let idx = series.length - 1; idx >= 0; idx--) {
+  for (let idx = series.length - 1; idx >= 0 && data.length > 1; idx--) {
     const s = series[idx];
     const lineD = smoothPath(allSeriesPts[idx]);
     strokesSvg += `<path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" stroke-linecap="round" />`;

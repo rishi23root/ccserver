@@ -76,7 +76,8 @@ function shortDate(iso) {
 }
 
 function windowLabel() {
-  return state.days === "all" ? "All time" : `${state.days}d`;
+  if (state.days === "all") return "All time";
+  return state.days === "1" ? "Today" : `${state.days}d`;
 }
 
 function esc(s) {
@@ -467,6 +468,7 @@ function renderSessions(res) {
   const d = res.data;
   const s = d.summary;
   const isAll = state.days === "all";
+  const isToday = state.days === "1";
   const threads = isAll ? s.totalThreads : s.windowThreads;
   const sessions = isAll ? s.totalSessions : s.windowSessions;
   const subagents = isAll ? s.totalSubagents : s.windowSubagents;
@@ -497,7 +499,7 @@ function renderSessions(res) {
     trimmedNote = ` · since ${shortDate(rawDaily[firstActiveIdx].date)}`;
   }
 
-  meta.textContent = `${windowLabel()} · +${s.todaySubagents} today${trimmedNote}`;
+  meta.textContent = isToday ? windowLabel() : `${windowLabel()} · +${s.todaySubagents} today${trimmedNote}`;
 
   const orchSeries = [
     { key: "subagents", label: "Sub-agents", color: COLORS.antigravity, area: true },
@@ -597,7 +599,7 @@ function renderCcusage(res) {
 
   document.getElementById("hero-cc-val").textContent = fmtUsd(win.cost);
   document.getElementById("hero-cc-chip").textContent = fmtTokens(win.tokens);
-  document.getElementById("hero-cc-sub").textContent = `${fmtUsd(t.today.cost)} today · ${dataDays}d logged`;
+  document.getElementById("hero-cc-sub").textContent = state.days === "1" ? "1 day logged" : `${fmtUsd(t.today.cost)} today · ${dataDays}d logged`;
 
   meta.textContent = `ccusage · ${windowLabel()}`;
   if (modelsMeta) modelsMeta.textContent = `${windowLabel()} · spend & tokens`;
@@ -686,7 +688,7 @@ function renderEfficiencyHero() {
   const eff = computeEfficiency();
   if (!eff) return;
   document.getElementById("hero-eff-val").textContent = eff.avg != null ? fmtUsd(eff.avg) : "—";
-  document.getElementById("hero-eff-chip").textContent = `${eff.days}d overlap`;
+  document.getElementById("hero-eff-chip").textContent = (eff.days === 1 ? "1 day overlap" : `${eff.days}d overlap`);
   document.getElementById("hero-eff-sub").textContent =
     eff.latest != null ? `${fmtUsd(eff.latest)} latest · ${eff.totalMerged} merged` : `${eff.totalMerged} merged PRs`;
 }
@@ -699,12 +701,13 @@ function renderSidePanel() {
   if (state.sideTab === "providers") {
     const winByProv = cc.windowByProvider || {};
     const win = cc.windowTotal || cc.totals.all;
+    const single = state.days === "1";
     const rows = (cc.providers || [])
       .map((p) => {
         const wp = winByProv[p.provider] || { cost: 0, tokens: 0 };
         return `<tr>
           <td><span class="swatch" style="background:${providerColor(p.provider)};margin-right:6px"></span>${esc(p.provider)}</td>
-          <td>${fmtUsd(p.today.cost)}<span class="sub-num">${fmtTokens(p.today.tokens)}</span></td>
+          ${single ? "" : `<td>${fmtUsd(p.today.cost)}<span class="sub-num">${fmtTokens(p.today.tokens)}</span></td>`}
           <td>${fmtUsd(wp.cost)}<span class="sub-num">${fmtTokens(wp.tokens)}</span></td>
         </tr>`;
       })
@@ -712,12 +715,12 @@ function renderSidePanel() {
 
     body.innerHTML = `
       <table class="clean-table">
-        <thead><tr><th>Provider</th><th>Today</th><th>${esc(windowLabel())}</th></tr></thead>
+        <thead><tr><th>Provider</th>${single ? "" : "<th>Today</th>"}<th>${esc(windowLabel())}</th></tr></thead>
         <tbody>
           ${rows}
           <tr class="total">
             <td>Total</td>
-            <td>${fmtUsd(cc.totals.today.cost)}<span class="sub-num">${fmtTokens(cc.totals.today.tokens)}</span></td>
+            ${single ? "" : `<td>${fmtUsd(cc.totals.today.cost)}<span class="sub-num">${fmtTokens(cc.totals.today.tokens)}</span></td>`}
             <td>${fmtUsd(win.cost)}<span class="sub-num">${fmtTokens(win.tokens)}</span></td>
           </tr>
         </tbody>
