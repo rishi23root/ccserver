@@ -3,8 +3,19 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-d97757.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3d7a5e.svg)](#requirements)
 [![Zero Dependencies](https://img.shields.io/badge/Backend-Zero%20Dependencies-4a6b8a.svg)](#architecture)
+[![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-10a37f.svg)](#contributing)
 
 A lightweight, **strictly on-demand** telemetry dashboard for self-hosted AI coding workstations. Designed for a single two-second glance over Tailscale: host health, provider usage limits, GitHub PR velocity, T3 Code orchestration activity, and `ccusage` token/spend analytics — without launching agents or polling in the background.
+
+<p align="center">
+  <img src="./docs/screenshots/hero-dark.png" width="100%" alt="ccserver running in a desktop browser over Tailscale alongside the mobile view, showing hero KPIs, host health, provider usage limits, T3 Code orchestration trends, and GitHub PR growth" />
+</p>
+
+| Dark mode | Light mode |
+| :---: | :---: |
+| <img src="./docs/screenshots/dashboard-dark.png" alt="ccserver full dashboard in dark mode" width="100%" /> | <img src="./docs/screenshots/dashboard-light.png" alt="ccserver full dashboard in light mode" width="100%" /> |
+
+<p align="center"><sub>Screenshots use synthetic sample data. Press <code>t</code> in the app to switch between light and dark themes.</sub></p>
 
 ---
 
@@ -175,6 +186,12 @@ ccserver/
 ├── AGENTS.md                   # Ordered setup steps with checks
 └── LICENSE                     # MIT
 ```
+
+---
+
+## Contributing
+
+Pull requests and issues are welcome! Whether it's a new provider collector, UI polish, bug fix, or documentation improvement, feel free to open a PR.
 
 ---
 
