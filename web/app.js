@@ -229,25 +229,28 @@ function renderSystem(res) {
     <div class="sys-row">
       <div class="sys-row-top">
         <span class="sys-row-lbl">RAM</span>
-        <span class="sys-row-val">${fmtBytes(d.memory.usedBytes)} <span class="sys-row-meta">/ ${fmtBytes(d.memory.totalBytes)} (${d.memory.usedPct}%)</span></span>
+        <span class="sys-row-val">${fmtBytes(d.memory.usedBytes)} <span class="sys-row-meta">/ ${fmtBytes(d.memory.totalBytes)}</span></span>
       </div>
       <div class="sys-bar"><span class="${memCls}" style="width:${d.memory.usedPct}%"></span></div>
+      <div class="sys-row-sub"><span>${fmtBytes(d.memory.availableBytes)} available</span><span>${d.memory.usedPct}% used</span></div>
     </div>
 
     <div class="sys-row">
       <div class="sys-row-top">
         <span class="sys-row-lbl">NVMe</span>
-        <span class="sys-row-val">${diskPrimary ? `${fmtBytes(diskPrimary.freeBytes)} free` : "—"} <span class="sys-row-meta">${proj ? `· proj ${proj.usedPct}%` : ""}</span></span>
+        <span class="sys-row-val">${diskPrimary ? `${fmtBytes(diskPrimary.freeBytes)} free` : "—"}</span>
       </div>
       ${diskPrimary ? `<div class="sys-bar"><span class="${diskCls}" style="width:${diskPrimary.usedPct}%"></span></div>` : ""}
+      <div class="sys-row-sub"><span>${proj ? `/mnt/projects ${proj.usedPct}% (${fmtBytes(proj.freeBytes)} free)` : "root mount"}</span><span>${diskPrimary ? `${diskPrimary.usedPct}% used` : ""}</span></div>
     </div>
 
     <div class="sys-row">
       <div class="sys-row-top">
         <span class="sys-row-lbl">Services</span>
-        <span class="sys-row-meta">5m ${d.load.m5} · 15m ${d.load.m15}</span>
+        <span class="sys-row-meta">${esc(d.tailscale?.ipv4 || "local")}</span>
       </div>
       <div class="svc-inline">${svcsHtml}</div>
+      <div class="sys-row-sub"><span>load 5m ${d.load.m5} · 15m ${d.load.m15}</span><span>systemd</span></div>
     </div>
   `;
 }
