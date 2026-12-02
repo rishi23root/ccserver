@@ -10,10 +10,15 @@
 
   /* Official provider palette */
   --c-claude: #d97757;
-  --c-antigravity: #8c7bd1;
+  --c-antigravity: #1a73e8;
   --c-codex: #10a37f;
-  --c-cursor: #2563eb;
+  --c-cursor: #6c7077;
   --c-pi: #c2852f;
+  --c-other: #a4a097;
+
+  /* PR Growth & $/PR chart tones */
+  --pr-merged: #10a37f;
+  --pr-created: #9e6b43;
 
   --accent: #d97757;
   --accent-bg: rgba(217, 119, 87, 0.12);
@@ -42,10 +47,14 @@
   --ink-3: #76726a;
 
   --c-claude: #e08263;
-  --c-antigravity: #9f8ee0;
+  --c-antigravity: #539bf5;
   --c-codex: #19b890;
-  --c-cursor: #4f86f7;
+  --c-cursor: #9ca0a8;
   --c-pi: #dda048;
+  --c-other: #747068;
+
+  --pr-merged: #19b890;
+  --pr-created: #c48f62;
 
   --accent: #e08263;
   --accent-bg: rgba(224, 130, 99, 0.16);

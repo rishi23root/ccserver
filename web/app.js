@@ -20,16 +20,21 @@ const state = {
   },
 };
 
-// Official / distinct brand colors per provider
+// Official / distinct brand colors per provider (bound to CSS theme tokens)
 const COLORS = {
-  claude: "#d97757",       // Anthropic terracotta
-  claudeAgent: "#d97757",
-  antigravity: "#8c7bd1",  // Antigravity purple
-  codex: "#10a37f",        // OpenAI emerald
-  cursor: "#2563eb",       // Cursor blue
-  pi: "#c2852f",           // Warm amber
-  other: "#87847c",
+  claude: "var(--c-claude)",           // Anthropic terracotta
+  claudeAgent: "var(--c-claude)",
+  antigravity: "var(--c-antigravity)", // Google Antigravity blue
+  codex: "var(--c-codex)",             // OpenAI emerald
+  cursor: "var(--c-cursor)",           // Cursor neutral gray
+  pi: "var(--c-pi)",                   // Warm amber
+  other: "var(--c-other)",             // Muted warm gray
 };
+
+function providerColor(name, fallback = COLORS.other) {
+  if (!name) return fallback;
+  return COLORS[name] || COLORS[String(name).toLowerCase()] || fallback;
+}
 
 function fmtBytes(b) {
   if (b == null) return "—";
@@ -266,7 +271,7 @@ function renderLimits(res) {
   const providers = res.data.providers || [];
   body.innerHTML = providers
     .map((p) => {
-      const color = COLORS[p.id] || "var(--accent)";
+      const color = providerColor(p.id, "var(--accent)");
       const d = p.data;
       const age = p.ageSeconds != null ? fmtAge(p.ageSeconds) : p.ok ? "live" : "err";
 
@@ -377,8 +382,8 @@ function renderPrs(res) {
       data: d.series || [],
       height: 230,
       series: [
-        { key: "cumulativeCreated", label: "Created", color: COLORS.claude, area: true },
-        { key: "cumulativeMerged", label: "Merged", color: COLORS.codex, area: false },
+        { key: "cumulativeMerged", label: "Merged", color: "var(--pr-merged)", area: true, areaOpacity: 0.28, areaBottomOpacity: 0.03, width: 2.5 },
+        { key: "cumulativeCreated", label: "Created", color: "var(--pr-created)", bandTo: "cumulativeMerged", bandOpacity: 0.16, bandBottomOpacity: 0.04, width: 2.0 },
       ],
       formatY: (v) => String(Math.round(v)),
     });
@@ -387,8 +392,8 @@ function renderPrs(res) {
       data: d.series || [],
       height: 230,
       series: [
-        { key: "merged", label: "Merged", color: COLORS.codex },
-        { key: "created", label: "Created", color: COLORS.claude },
+        { key: "merged", label: "Merged", color: "var(--pr-merged)" },
+        { key: "created", label: "Created", color: "var(--pr-created)" },
         { key: "closed", label: "Closed", color: COLORS.other },
       ],
       formatY: (v) => String(Math.round(v)),
@@ -513,7 +518,7 @@ function renderSessions(res) {
               .map((r) => {
                 const okCls = r.successPct < 70 ? "bad" : r.successPct < 90 ? "warn" : "ok";
                 return `<tr>
-                  <td><span class="swatch" style="background:${COLORS[r.provider] || COLORS.other};margin-right:6px"></span>${esc(r.provider)}</td>
+                  <td><span class="swatch" style="background:${providerColor(r.provider)};margin-right:6px"></span>${esc(r.provider)}</td>
                   <td><strong>${r.total}</strong>${r.failed ? ` <span class="sub-num">${r.failed} failed</span>` : ""}</td>
                   <td><span class="tag ${okCls}">${r.successPct}%</span></td>
                   <td>${fmtDur(r.avgSec)}</td>
@@ -563,10 +568,10 @@ function renderSessions(res) {
   const entries = Object.entries(d.byProvider?.threads || {});
   const total = entries.reduce((acc, [, v]) => acc + v, 0) || 1;
   const segs = entries
-    .map(([k, v]) => `<div class="share-seg" style="width:${((v / total) * 100).toFixed(1)}%;background:${COLORS[k] || COLORS.other}" title="${esc(k)}: ${v}"></div>`)
+    .map(([k, v]) => `<div class="share-seg" style="width:${((v / total) * 100).toFixed(1)}%;background:${providerColor(k)}" title="${esc(k)}: ${v}"></div>`)
     .join("");
   const lbls = entries
-    .map(([k, v]) => `<span><span class="swatch" style="background:${COLORS[k] || COLORS.other};margin-right:5px"></span>${esc(k)} <strong>${Math.round((v / total) * 100)}%</strong></span>`)
+    .map(([k, v]) => `<span><span class="swatch" style="background:${providerColor(k)};margin-right:5px"></span>${esc(k)} <strong>${Math.round((v / total) * 100)}%</strong></span>`)
     .join("");
 
   shareWrap.innerHTML = `<span class="section-micro">Thread share by provider (${windowLabel()})</span><div class="share-bar">${segs}</div><div class="share-labels">${lbls}</div>`;
@@ -610,7 +615,7 @@ function renderCcusage(res) {
   const series = order.map((p, i) => ({
     key: p,
     label: p,
-    color: COLORS[p] || palette[i % palette.length],
+    color: providerColor(p, palette[i % palette.length]),
   }));
 
   renderStackedBarChart(chart, {
@@ -628,7 +633,7 @@ function renderCcusage(res) {
     modelsEl.innerHTML = models
       .map((m) => {
         const pct = Math.max(3, Math.round((m.cost / maxCost) * 100));
-        const color = COLORS[m.agent] || COLORS.claude;
+        const color = providerColor(m.agent);
         return `
           <div class="model-item">
             <div class="model-top">
@@ -698,7 +703,7 @@ function renderSidePanel() {
       .map((p) => {
         const wp = winByProv[p.provider] || { cost: 0, tokens: 0 };
         return `<tr>
-          <td><span class="swatch" style="background:${COLORS[p.provider] || COLORS.other};margin-right:6px"></span>${esc(p.provider)}</td>
+          <td><span class="swatch" style="background:${providerColor(p.provider)};margin-right:6px"></span>${esc(p.provider)}</td>
           <td>${fmtUsd(p.today.cost)}<span class="sub-num">${fmtTokens(p.today.tokens)}</span></td>
           <td>${fmtUsd(wp.cost)}<span class="sub-num">${fmtTokens(wp.tokens)}</span></td>
         </tr>`;
@@ -729,8 +734,8 @@ function renderSidePanel() {
     data: eff.series,
     height: 220,
     series: [
-      { key: "rolling", label: "Cumulative $/PR", color: COLORS.codex, area: true },
-      { key: "daily", label: "Daily $/PR", color: COLORS.claude, area: false, width: 1.8 },
+      { key: "rolling", label: "Cumulative $/PR", color: "var(--pr-merged)", area: true, areaOpacity: 0.26, areaBottomOpacity: 0.03, width: 2.4 },
+      { key: "daily", label: "Daily $/PR", color: "var(--pr-created)", area: false, width: 1.8 },
     ],
     formatY: fmtUsd,
   });
