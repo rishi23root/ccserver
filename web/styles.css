@@ -334,7 +334,7 @@ html, body {
 
 .open-prs.is-highlighted {
   border-radius: var(--radius-sm);
-  padding: 10px;
+  outline-offset: 4px;
   background: var(--amber-bg);
 }
 

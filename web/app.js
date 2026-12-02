@@ -739,6 +739,11 @@ function renderSidePanel() {
 
 // On-demand fetching
 async function loadEndpoint(name, force = false) {
+  const cardBtn = document.querySelector(`[data-refresh="${name}"]`);
+  if (cardBtn) {
+    cardBtn.classList.add("spinning");
+    cardBtn.disabled = true;
+  }
   const qs = new URLSearchParams();
   if (force) qs.set("refresh", "1");
   if (name === "prs" || name === "sessions" || name === "ccusage") qs.set("days", state.days);
@@ -748,6 +753,11 @@ async function loadEndpoint(name, force = false) {
     state.data[name] = await resp.json();
   } catch (err) {
     state.data[name] = { ok: false, error: err.message };
+  } finally {
+    if (cardBtn) {
+      cardBtn.classList.remove("spinning");
+      cardBtn.disabled = false;
+    }
   }
 
   if (name === "system") renderSystem(state.data.system);
