@@ -153,6 +153,10 @@ document.addEventListener("click", (e) => {
 });
 
 // Clickable top risk notifications
+const PHONE_MQ = window.matchMedia("(max-width: 720px)");
+PHONE_MQ.addEventListener("change", () => {
+  if (state.data.system || state.data.limits) renderRisks();
+});
 function renderRisks() {
   const banner = document.getElementById("risks-banner");
   const dot = document.getElementById("host-dot");
@@ -169,8 +173,8 @@ function renderRisks() {
     return;
   }
   banner.classList.remove("hidden");
-  // High alerts first (stable within each level)
-  risks.sort((a, b) => (b.level === "high") - (a.level === "high"));
+  // On phones high alerts come first (stable within each level); desktop keeps collector order
+  if (PHONE_MQ.matches) risks.sort((a, b) => (b.level === "high") - (a.level === "high"));
   const highCount = risks.filter((r) => r.level === "high").length;
   const warnCount = risks.length - highCount;
   const summary = `${risks.length} alert${risks.length === 1 ? "" : "s"}`;
@@ -187,10 +191,9 @@ function renderRisks() {
     risks
       .map(
         (r) =>
-          `<button type="button" class="risk-btn ${r.level === "high" ? "high" : ""}" data-target="${esc(r.target || "")}" data-level="${esc(r.level || "medium")}">
+          `<button type="button" class="risk-btn ${r.level === "high" ? "high" : ""}" data-target="${esc(r.target || "")}" data-level="${esc(r.level || "medium")}" title="${esc(r.source)}: ${esc(r.message)}">
           <span class="risk-dot ${r.level === "high" ? "high" : ""}"></span>
-          <strong>${esc(r.source)}:</strong>
-          <span class="risk-msg">${esc(r.message)}</span>
+          <span class="risk-text"><strong>${esc(r.source)}:</strong> <span class="risk-msg">${esc(r.message)}</span></span>
           <span class="risk-arrow">↗</span>
         </button>`
       )
@@ -209,10 +212,12 @@ function renderRisks() {
       const target = btn.dataset.target || "";
       const level = btn.dataset.level || "medium";
       // On phones the list is a dropdown: close it so the jump target is visible
-      if (state.risksOpen && window.matchMedia("(max-width: 720px)").matches) {
+      if (state.risksOpen && PHONE_MQ.matches) {
         state.risksOpen = false;
         banner.classList.remove("open");
-        banner.querySelector("#risks-toggle").setAttribute("aria-expanded", "false");
+        const tg = banner.querySelector("#risks-toggle");
+        tg.setAttribute("aria-expanded", "false");
+        tg.focus({ preventScroll: true });
       }
       if (target === "prs:attention") {
         state.prFilter = "attention";
