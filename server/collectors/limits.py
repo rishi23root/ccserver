@@ -237,17 +237,28 @@ def _fetch_claude() -> dict[str, Any]:
             raise RateLimitError("Anthropic usage API rate limited (429)", retry_after=ra_val or 300)
         raise RuntimeError(f"Claude HTTP {e.code}")
 
-    windows: list[dict[str, Any]] = []
-    mapping = [
-        ("five_hour", "5-hour", 5 * 3600),
-        ("seven_day", "Weekly (All)", 7 * 86400),
-        ("seven_day_sonnet", "Weekly (Sonnet)", 7 * 86400),
-        ("seven_day_opus", "Weekly (Opus)", 7 * 86400),
+    known_labels = {
+        "five_hour": ("5-hour", 5 * 3600),
+        "seven_day": ("Weekly (All)", 7 * 86400),
+        "seven_day_sonnet": ("Weekly (Sonnet)", 7 * 86400),
+        "seven_day_opus": ("Weekly (Opus)", 7 * 86400),
+        "seven_day_fable": ("Weekly (Fable)", 7 * 86400),
+    }
+    ordered_keys = list(known_labels.keys()) + [
+        k for k in data.keys() if k not in known_labels and isinstance(data.get(k), dict) and data[k].get("utilization") is not None
     ]
-    for field, label, win_secs in mapping:
+    windows: list[dict[str, Any]] = []
+    for field in ordered_keys:
         w = data.get(field)
         if not isinstance(w, dict) or w.get("utilization") is None:
             continue
+        if field in known_labels:
+            label, win_secs = known_labels[field]
+        else:
+            label = field.replace("seven_day_", "Weekly (").replace("_", " ").title()
+            if field.startswith("seven_day_"):
+                label += ")"
+            win_secs = 7 * 86400 if "seven_day" in field else 5 * 3600
         used_pct = round(float(w["utilization"]), 1)
         remaining_pct = round(max(0.0, 100.0 - used_pct), 1)
         reset_ts = _parse_iso(w.get("resets_at"))
@@ -406,6 +417,7 @@ def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[st
                                 "level": "high" if rem <= 10 else "warn",
                                 "source": f"{entry['data']['name']} · {g['name']}",
                                 "message": f"{w['label']} quota low: {rem:.0f}% remaining (resets in {w.get('resetsIn') or 'soon'})",
+                                "target": f"limits:{name}",
                             }
                         )
 

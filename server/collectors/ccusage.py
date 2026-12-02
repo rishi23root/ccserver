@@ -71,7 +71,9 @@ def collect_ccusage() -> dict[str, Any]:
     d30_str = (now_ist - timedelta(days=29)).strftime("%Y-%m-%d")
 
     provider_stats: dict[str, dict[str, Any]] = {}
-    model_stats: dict[str, dict[str, Any]] = defaultdict(lambda: {"tokens": 0, "cost": 0.0, "agent": ""})
+    model_stats: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"tokens": 0, "cost": 0.0, "agentCost": defaultdict(float)}
+    )
     daily_series: list[dict[str, Any]] = []
     all_providers: set[str] = set()
 
@@ -128,8 +130,7 @@ def collect_ccusage() -> dict[str, Any]:
                 mcost = float(mb.get("cost") or 0.0)
                 model_stats[mname]["tokens"] += mtoks
                 model_stats[mname]["cost"] += mcost
-                if not model_stats[mname]["agent"]:
-                    model_stats[mname]["agent"] = name
+                model_stats[mname]["agentCost"][name] += mcost if mcost > 0 else mtoks * 1e-9
 
         daily_series.append(
             {
@@ -159,10 +160,15 @@ def collect_ccusage() -> dict[str, Any]:
 
     top_models = sorted(
         [
-            {"model": m, "agent": v["agent"], "tokens": v["tokens"], "cost": round(v["cost"], 2)}
+            {
+                "model": m,
+                "agent": max(v["agentCost"].items(), key=lambda kv: kv[1])[0] if v["agentCost"] else "unknown",
+                "tokens": v["tokens"],
+                "cost": round(v["cost"], 2),
+            }
             for m, v in model_stats.items()
         ],
-        key=lambda x: x["cost"],
+        key=lambda x: (x["cost"], x["tokens"]),
         reverse=True,
     )[:8]
 

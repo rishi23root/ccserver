@@ -3,9 +3,10 @@ import { renderAreaLineChart, renderStackedBarChart } from "/charts.js";
 const state = {
   days: "30",
   prMode: "cumulative",
-  prFilter: "all",
+  prFilter: "attention", // Default to Needs Attention
   ccusageMode: "cost",
   sideTab: "providers",
+  lastPullMs: null,
   data: {
     system: null,
     limits: null,
@@ -15,14 +16,15 @@ const state = {
   },
 };
 
+// Official / distinct brand colors per provider
 const COLORS = {
-  claude: "#e08263",
-  claudeAgent: "#e08263",
-  codex: "#6c92b8",
-  antigravity: "#9d8de0",
-  cursor: "#5ea383",
-  pi: "#dda048",
-  other: "#8f8a80",
+  claude: "#d97757",       // Anthropic terracotta
+  claudeAgent: "#d97757",
+  antigravity: "#8c7bd1",  // Antigravity purple
+  codex: "#10a37f",        // OpenAI emerald
+  cursor: "#2563eb",       // Cursor blue
+  pi: "#c2852f",           // Warm amber
+  other: "#87847c",
 };
 
 function fmtBytes(b) {
@@ -52,10 +54,10 @@ function fmtUsd(v) {
 
 function fmtAge(secs) {
   if (secs == null) return "";
-  if (secs < 10) return "now";
   if (secs < 60) return `${secs}s`;
   const m = Math.floor(secs / 60);
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`;
+  const s = secs % 60;
+  return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
 function windowLabel() {
@@ -70,11 +72,10 @@ function esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Theme
+// Default to Light Mode unless user explicitly chose dark
 function initTheme() {
   const saved = localStorage.getItem("ccserver-theme");
-  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-  document.documentElement.setAttribute("data-theme", saved || (prefersDark ? "dark" : "light"));
+  document.documentElement.setAttribute("data-theme", saved === "dark" ? "dark" : "light");
 }
 
 document.getElementById("theme-toggle").addEventListener("click", () => {
@@ -84,12 +85,33 @@ document.getElementById("theme-toggle").addEventListener("click", () => {
   localStorage.setItem("ccserver-theme", next);
 });
 
-// Risks banner
+// Live client-only seconds ticker (zero network calls)
+function updatePullTicker() {
+  const el = document.getElementById("last-updated");
+  if (!el) return;
+  if (!state.lastPullMs) {
+    el.textContent = "pulling…";
+    return;
+  }
+  const secs = Math.max(0, Math.floor((Date.now() - state.lastPullMs) / 1000));
+  el.textContent = `pulled ${fmtAge(secs)} ago`;
+}
+setInterval(updatePullTicker, 1000);
+
+function flashElement(el) {
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("flash-focus");
+  void el.offsetWidth;
+  el.classList.add("flash-focus");
+}
+
+// Clickable top risk notifications
 function renderRisks() {
   const banner = document.getElementById("risks-banner");
   const dot = document.getElementById("host-dot");
   const risks = [
-    ...(state.data.system?.data?.risks || []),
+    ...(state.data.system?.data?.risks || []).map((r) => ({ ...r, target: r.target || "system" })),
     ...(state.data.limits?.data?.risks || []),
     ...(state.data.prs?.data?.risks || []),
   ];
@@ -100,41 +122,95 @@ function renderRisks() {
     return;
   }
   banner.classList.remove("hidden");
-  banner.classList.toggle("has-high", risks.some((r) => r.level === "high"));
   banner.innerHTML = risks
     .map(
       (r) =>
-        `<span class="risk-item"><span class="risk-dot ${r.level === "high" ? "high" : ""}"></span><strong>${esc(r.source)}</strong> ${esc(r.message)}</span>`
+        `<button type="button" class="risk-btn ${r.level === "high" ? "high" : ""}" data-target="${esc(r.target || "")}">
+          <span class="risk-dot ${r.level === "high" ? "high" : ""}"></span>
+          <strong>${esc(r.source)}:</strong>
+          <span>${esc(r.message)}</span>
+          <span class="risk-arrow">↗</span>
+        </button>`
     )
     .join("");
+
+  banner.querySelectorAll(".risk-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.target || "";
+      if (target === "prs:attention") {
+        state.prFilter = "attention";
+        if (state.data.prs) renderPrs(state.data.prs);
+        flashElement(document.getElementById("prs-open-list"));
+      } else if (target.startsWith("limits:")) {
+        const prov = target.split(":")[1];
+        flashElement(document.getElementById(`quota-${prov}`) || document.getElementById("panel-limits"));
+      } else {
+        flashElement(document.getElementById("panel-system"));
+      }
+    });
+  });
 }
 
-// 1. Integrated Host Pulse (top bar)
+// 1. Machine & Services Bento Card (front & center!)
 function renderSystem(res) {
-  const el = document.getElementById("system-body");
+  const body = document.getElementById("system-body");
+  const meta = document.getElementById("system-meta");
+  const hostUrl = document.getElementById("host-url");
+
   if (!res?.ok || !res.data) {
-    el.innerHTML = `<span class="muted-note warn">host unavailable</span>`;
+    body.innerHTML = `<div class="muted-note warn">Host unavailable: ${esc(res?.error || "unknown")}</div>`;
     return;
   }
   const d = res.data;
+  const urlStr = d.tailscale?.dnsName
+    ? `${d.tailscale.dnsName}:${window.location.port || "2300"}`
+    : d.hostname;
+  hostUrl.textContent = urlStr;
+  meta.textContent = `${d.hostname} · ${d.cpuCores}c`;
+
+  const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "";
   const nvme = (d.disks || []).find((x) => x.mount === "/");
   const proj = (d.disks || []).find((x) => x.mount === "/mnt/projects");
-  const t3 = (d.services || []).find((s) => s.name === "t3code.service");
+  const diskPrimary = nvme || (d.disks || [])[0];
+  const diskCls = diskPrimary && diskPrimary.usedPct >= 90 ? "high" : diskPrimary && diskPrimary.usedPct >= 75 ? "warn" : "";
 
-  const parts = [
-    `<span><strong>${esc(d.hostname)}</strong></span>`,
-    `<span>up <strong>${esc(d.uptimeHuman)}</strong></span>`,
-    `<span>load <strong>${d.load.m1}</strong></span>`,
-    `<span>RAM <strong>${d.memory.usedPct}%</strong></span>`,
-  ];
-  if (nvme) parts.push(`<span>NVMe <strong>${nvme.usedPct}%</strong></span>`);
-  if (proj) parts.push(`<span>disk <strong>${proj.usedPct}%</strong></span>`);
-  if (t3) parts.push(`<span><span class="svc-dot ${t3.active ? "up" : "down"}"></span>t3code</span>`);
+  const svcsHtml = (d.services || [])
+    .map(
+      (s) =>
+        `<span><span class="svc-dot ${s.active ? "up" : "down"}"></span>${esc(s.name.replace(".service", ""))}</span>`
+    )
+    .join("");
 
-  el.innerHTML = parts.join(`<span class="sep">·</span>`);
+  body.innerHTML = `
+    <div class="sys-cell">
+      <div class="sys-top"><span>Uptime</span><span>load ${d.load.m1}</span></div>
+      <div class="sys-val">${esc(d.uptimeHuman)}</div>
+      <div class="sys-sub">5m ${d.load.m5} · 15m ${d.load.m15}</div>
+    </div>
+
+    <div class="sys-cell">
+      <div class="sys-top"><span>RAM</span><span>${d.memory.usedPct}%</span></div>
+      <div class="sys-val">${fmtBytes(d.memory.usedBytes)}</div>
+      <div class="sys-sub">of ${fmtBytes(d.memory.totalBytes)} (${fmtBytes(d.memory.availableBytes)} avail)</div>
+      <div class="sys-bar"><span class="${memCls}" style="width:${d.memory.usedPct}%"></span></div>
+    </div>
+
+    <div class="sys-cell">
+      <div class="sys-top"><span>NVMe</span><span>${diskPrimary ? `${diskPrimary.usedPct}%` : "—"}</span></div>
+      <div class="sys-val">${diskPrimary ? fmtBytes(diskPrimary.freeBytes) : "—"}</div>
+      <div class="sys-sub">${proj ? `projects ${proj.usedPct}% (${fmtBytes(proj.freeBytes)} free)` : "free"}</div>
+      ${diskPrimary ? `<div class="sys-bar"><span class="${diskCls}" style="width:${diskPrimary.usedPct}%"></span></div>` : ""}
+    </div>
+
+    <div class="sys-cell">
+      <div class="sys-top"><span>Services</span><span>systemd</span></div>
+      <div class="svc-inline">${svcsHtml}</div>
+      <div class="sys-sub">${esc(d.tailscale?.ipv4 || "local")}</div>
+    </div>
+  `;
 }
 
-// 2. Unified Provider Quotas Cluster
+// 2. Provider Quotas Bento Rail
 function renderLimits(res) {
   const body = document.getElementById("limits-body");
   if (!res?.ok || !res.data) {
@@ -151,7 +227,7 @@ function renderLimits(res) {
 
       if (!d) {
         return `
-          <div class="q-col">
+          <div class="q-block" id="quota-${esc(p.id)}">
             <div class="q-head">
               <span class="q-name"><span class="swatch" style="background:${color}"></span>${esc(p.id)}</span>
               <span class="q-age">${esc(age)}</span>
@@ -192,7 +268,7 @@ function renderLimits(res) {
 
       const warn = p.warning ? `<div class="muted-note warn">${esc(p.warning)}</div>` : "";
       return `
-        <div class="q-col">
+        <div class="q-block" id="quota-${esc(p.id)}">
           <div class="q-head">
             <span class="q-name"><span class="swatch" style="background:${color}"></span>${esc(d.name)}</span>
             <span class="q-age">${esc(p.stale ? `stale · ${age}` : age)}</span>
@@ -204,7 +280,7 @@ function renderLimits(res) {
     .join("");
 }
 
-// 3. PR Growth + Hero Card #1
+// 3. PR Growth + Hero Card #1 (Open PRs defaults to Needs Attention)
 function renderPrs(res) {
   const chart = document.getElementById("prs-chart");
   const openWrap = document.getElementById("prs-open-list");
@@ -223,21 +299,20 @@ function renderPrs(res) {
   const closed = isAll ? s.closed : s.windowClosed;
   const rate = merged + closed > 0 ? Math.round((merged / (merged + closed)) * 100) : Math.round(s.mergeRatePct);
 
-  // Hero card #1
   document.getElementById("hero-pr-val").textContent = merged.toLocaleString();
   const prChip = document.getElementById("hero-pr-chip");
   prChip.textContent = `${rate}% merge`;
   prChip.className = "hero-chip good";
   document.getElementById("hero-pr-sub").textContent = `${created} created · ${closed} closed · ${s.open} open`;
 
-  meta.textContent = `${windowLabel()} · ${s.open} open now`;
+  meta.textContent = `${windowLabel()} · ${s.open} open`;
 
   if (state.prMode === "cumulative") {
     renderAreaLineChart(chart, {
       data: d.series || [],
       series: [
-        { key: "cumulativeCreated", label: "Created", color: "#e08263", area: true },
-        { key: "cumulativeMerged", label: "Merged", color: "#5ea383", area: false },
+        { key: "cumulativeCreated", label: "Created", color: COLORS.claude, area: true },
+        { key: "cumulativeMerged", label: "Merged", color: COLORS.codex, area: false },
       ],
       formatY: (v) => String(Math.round(v)),
     });
@@ -245,9 +320,9 @@ function renderPrs(res) {
     renderStackedBarChart(chart, {
       data: d.series || [],
       series: [
-        { key: "merged", label: "Merged", color: "#5ea383" },
-        { key: "created", label: "Created", color: "#e08263" },
-        { key: "closed", label: "Closed", color: "#8f8a80" },
+        { key: "merged", label: "Merged", color: COLORS.codex },
+        { key: "created", label: "Created", color: COLORS.claude },
+        { key: "closed", label: "Closed", color: COLORS.other },
       ],
       formatY: (v) => String(Math.round(v)),
     });
@@ -268,13 +343,13 @@ function renderPrs(res) {
     `<div class="open-prs-bar">
       <span class="section-micro">Open PRs (${s.open})</span>
       <div class="segmented xs" id="pr-filter-selector">
+        <button type="button" data-filter="attention" class="${state.prFilter === "attention" ? "active" : ""}">Needs Attention (${attention.length})</button>
         <button type="button" data-filter="all" class="${state.prFilter === "all" ? "active" : ""}">All</button>
-        <button type="button" data-filter="attention" class="${state.prFilter === "attention" ? "active" : ""}">Attention (${attention.length})</button>
       </div>
     </div>` +
     (shown.length
       ? shown
-          .slice(0, 5)
+          .slice(0, 6)
           .map((pr) => {
             const repo = (pr.repo || "").split("/").pop();
             let badge = `<span class="tag ok">clean</span>`;
@@ -288,7 +363,7 @@ function renderPrs(res) {
             </a>`;
           })
           .join("")
-      : `<div class="muted-note">All open PRs are clean.</div>`);
+      : `<div class="muted-note">No open PRs currently need attention.</div>`);
 
   openWrap.querySelector("#pr-filter-selector")?.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-filter]");
@@ -322,19 +397,18 @@ function renderSessions(res) {
   sesChip.className = "hero-chip accent";
   document.getElementById("hero-ses-sub").textContent = `${threads.toLocaleString()} threads · ${sessions.toLocaleString()} sessions · ${s.activeRuns} active`;
 
-  meta.textContent = `${windowLabel()} · +${s.todaySubagents} sub-agents today`;
+  meta.textContent = `${windowLabel()} · +${s.todaySubagents} today`;
 
   renderAreaLineChart(chart, {
     data: d.daily || [],
     series: [
-      { key: "subagents", label: "Sub-agents", color: "#9d8de0", area: true },
-      { key: "threads", label: "Threads", color: "#e08263", area: false },
-      { key: "sessions", label: "Sessions", color: "#6c92b8", area: false },
+      { key: "subagents", label: "Sub-agents", color: COLORS.antigravity, area: true },
+      { key: "threads", label: "Threads", color: COLORS.claude, area: false },
+      { key: "sessions", label: "Sessions", color: COLORS.cursor, area: false },
     ],
     formatY: (v) => String(Math.round(v)),
   });
 
-  // Proportional provider share bar
   const entries = Object.entries(d.byProvider?.threads || {});
   const total = entries.reduce((acc, [, v]) => acc + v, 0) || 1;
   const segs = entries
@@ -347,10 +421,12 @@ function renderSessions(res) {
   shareWrap.innerHTML = `<span class="section-micro">Thread share by provider</span><div class="share-bar">${segs}</div><div class="share-labels">${lbls}</div>`;
 }
 
-// 5. Spend & Tokens + Hero Card #3 + Side Tabs
+// 5. Spend & Tokens (ccusage) + Top Models + Breakdown
 function renderCcusage(res) {
   const chart = document.getElementById("ccusage-chart");
   const meta = document.getElementById("ccusage-meta");
+  const note = document.getElementById("ccusage-note");
+  const modelsEl = document.getElementById("top-models-list");
 
   if (!res?.ok || !res.data) {
     chart.innerHTML = `<div class="muted-note warn">Failed to load ccusage: ${esc(res?.error || "unknown")}</div>`;
@@ -365,7 +441,8 @@ function renderCcusage(res) {
   document.getElementById("hero-cc-chip").textContent = fmtTokens(win.tokens);
   document.getElementById("hero-cc-sub").textContent = `${fmtUsd(t.today.cost)} today · ${fmtTokens(t.today.tokens)} tokens`;
 
-  meta.textContent = `${windowLabel()} · API-equivalent estimate`;
+  meta.textContent = `ccusage · ${windowLabel()}`;
+  note.textContent = d.note || "";
 
   const order = d.providerOrder || [];
   const metricKey = state.ccusageMode === "tokens" ? "tokens" : "cost";
@@ -375,7 +452,7 @@ function renderCcusage(res) {
     return out;
   });
 
-  const palette = ["#e08263", "#6c92b8", "#9d8de0", "#5ea383", "#dda048", "#8f8a80"];
+  const palette = [COLORS.claude, COLORS.antigravity, COLORS.codex, COLORS.cursor, COLORS.pi, COLORS.other];
   const series = order.map((p, i) => ({
     key: p,
     label: p,
@@ -385,14 +462,35 @@ function renderCcusage(res) {
   renderStackedBarChart(chart, {
     data: flat,
     series,
-    height: 220,
+    height: 205,
     formatY: state.ccusageMode === "tokens" ? fmtTokens : fmtUsd,
   });
+
+  // Always-visible Top Models bento card (includes claude-fable-5-2, claude-opus-5-5, etc.)
+  const models = (d.topModels || []).filter((m) => m.cost > 0 || m.tokens > 0).slice(0, 7);
+  if (!models.length) {
+    modelsEl.innerHTML = `<div class="muted-note">No model breakdown available.</div>`;
+  } else {
+    const maxCost = Math.max(...models.map((m) => m.cost), 0.01);
+    modelsEl.innerHTML = models
+      .map((m) => {
+        const pct = Math.max(3, Math.round((m.cost / maxCost) * 100));
+        const color = COLORS[m.agent] || COLORS.claude;
+        return `
+          <div class="model-item">
+            <div class="model-top">
+              <span class="model-name" title="${esc(m.model)} (${esc(m.agent)})"><span class="swatch" style="background:${color};margin-right:6px"></span>${esc(m.model)}</span>
+              <span class="model-val"><strong>${m.cost > 0 ? fmtUsd(m.cost) : "unpriced"}</strong> · ${fmtTokens(m.tokens)}</span>
+            </div>
+            <div class="model-track"><span style="width:${pct}%;background:${color}"></span></div>
+          </div>`;
+      })
+      .join("");
+  }
 
   renderSidePanel();
 }
 
-// Compute Cost-per-Merged-PR + update Hero Card #4 + side panel
 function computeEfficiency() {
   const prs = state.data.prs?.data;
   const cc = state.data.ccusage?.data;
@@ -447,7 +545,7 @@ function renderSidePanel() {
       .map((p) => {
         const wp = winByProv[p.provider] || { cost: 0, tokens: 0 };
         return `<tr>
-          <td><span class="swatch" style="background:${COLORS[p.provider] || COLORS.other};margin-right:7px"></span>${esc(p.provider)}</td>
+          <td><span class="swatch" style="background:${COLORS[p.provider] || COLORS.other};margin-right:6px"></span>${esc(p.provider)}</td>
           <td>${fmtUsd(p.today.cost)}<span class="sub-num">${fmtTokens(p.today.tokens)}</span></td>
           <td>${fmtUsd(wp.cost)}<span class="sub-num">${fmtTokens(wp.tokens)}</span></td>
         </tr>`;
@@ -469,30 +567,6 @@ function renderSidePanel() {
     return;
   }
 
-  if (state.sideTab === "models") {
-    const models = (cc.topModels || []).filter((m) => m.cost > 0 || m.tokens > 0).slice(0, 6);
-    if (!models.length) {
-      body.innerHTML = `<div class="muted-note">No model data yet.</div>`;
-      return;
-    }
-    const maxCost = Math.max(...models.map((m) => m.cost), 0.01);
-    body.innerHTML = models
-      .map((m) => {
-        const pct = Math.max(3, Math.round((m.cost / maxCost) * 100));
-        return `
-          <div class="model-item">
-            <div class="model-top">
-              <span class="model-name" title="${esc(m.model)}">${esc(m.model)}</span>
-              <span class="model-val"><strong>${fmtUsd(m.cost)}</strong> · ${fmtTokens(m.tokens)}</span>
-            </div>
-            <div class="model-track"><span style="width:${pct}%;background:${COLORS[m.agent] || "var(--accent)"}"></span></div>
-          </div>`;
-      })
-      .join("");
-    return;
-  }
-
-  // efficiency trend tab
   const eff = computeEfficiency();
   if (!eff || !eff.series.length) {
     body.innerHTML = `<div class="muted-note">Waiting for overlapping spend &amp; PR data…</div>`;
@@ -500,10 +574,10 @@ function renderSidePanel() {
   }
   renderAreaLineChart(body, {
     data: eff.series,
-    height: 175,
+    height: 195,
     series: [
-      { key: "rolling", label: "Cumulative $/PR", color: "#5ea383", area: true },
-      { key: "daily", label: "Daily $/PR", color: "#e08263", area: false, width: 1.5 },
+      { key: "rolling", label: "Cumulative $/PR", color: COLORS.codex, area: true },
+      { key: "daily", label: "Daily $/PR", color: COLORS.claude, area: false, width: 1.5 },
     ],
     formatY: fmtUsd,
   });
@@ -535,7 +609,8 @@ async function loadEndpoint(name, force = false) {
     renderEfficiencyHero();
   }
   renderRisks();
-  document.getElementById("last-updated").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+  state.lastPullMs = Date.now();
+  updatePullTicker();
 }
 
 async function loadAll(force = false) {

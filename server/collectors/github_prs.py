@@ -244,7 +244,13 @@ def collect_prs(days: int = 30, author: str = GITHUB_AUTHOR) -> dict[str, Any]:
     conn.row_factory = sqlite3.Row
     try:
         _init_db(conn)
-        _sync_prs(conn, author)
+        try:
+            _sync_prs(conn, author)
+        except Exception:
+            # If we already have cached PRs locally, degrade gracefully on transient GitHub 5xx
+            has_rows = conn.execute("SELECT 1 FROM prs LIMIT 1").fetchone()
+            if not has_rows:
+                raise
 
         rows = conn.execute(
             "SELECT repo, number, title, state, is_draft, created_at, merged_at, closed_at, url, mergeable, checks FROM prs ORDER BY created_at ASC"
@@ -364,6 +370,7 @@ def collect_prs(days: int = 30, author: str = GITHUB_AUTHOR) -> dict[str, Any]:
                     "level": "warn",
                     "source": "Open PRs",
                     "message": f"{len(conflicts)} open PR{'s have' if len(conflicts) > 1 else ' has'} merge conflicts",
+                    "target": "prs:attention",
                 }
             )
         if failing_ci:
@@ -372,6 +379,7 @@ def collect_prs(days: int = 30, author: str = GITHUB_AUTHOR) -> dict[str, Any]:
                     "level": "warn",
                     "source": "PR Checks",
                     "message": f"{len(failing_ci)} open PR{'s have' if len(failing_ci) > 1 else ' has'} failing CI",
+                    "target": "prs:attention",
                 }
             )
 
