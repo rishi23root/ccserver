@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ccserver · backroom</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
+        <div>
+          <h1 class="brand-title">ccserver</h1>
+          <div class="brand-sub" id="host-subtitle">backroom · on-demand telemetry</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="segmented" role="group" aria-label="Time window" id="window-selector">
+          <button type="button" data-days="14">14d</button>
+          <button type="button" data-days="30" class="active">30d</button>
+          <button type="button" data-days="90">90d</button>
+          <button type="button" data-days="all">All</button>
+        </div>
+
+        <button type="button" class="btn-ghost" id="refresh-all" title="Fetch fresh data now">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>Refresh</span>
+        </button>
+
+        <button type="button" class="btn-icon" id="theme-toggle" title="Toggle light/dark theme" aria-label="Toggle theme">
+          <svg id="theme-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section id="risks-banner" class="risks-banner hidden" aria-live="polite"></section>
+
+    <!-- Row 1: Machine Health Strip -->
+    <section class="panel" id="panel-system">
+      <div class="panel-head">
+        <div>
+          <h2>Machine &amp; Services</h2>
+          <p class="panel-meta" id="system-meta">Loading host metrics…</p>
+        </div>
+        <button type="button" class="btn-mini" data-refresh="system" title="Refresh machine metrics">Refresh</button>
+      </div>
+      <div class="system-grid" id="system-body">
+        <div class="skeleton h-16"></div>
+        <div class="skeleton h-16"></div>
+        <div class="skeleton h-16"></div>
+        <div class="skeleton h-16"></div>
+      </div>
+    </section>
+
+    <!-- Row 2: Provider Usage Limits -->
+    <section class="panel" id="panel-limits">
+      <div class="panel-head">
+        <div>
+          <h2>Provider Usage Limits</h2>
+          <p class="panel-meta" id="limits-meta">On-demand quotas across Antigravity, Codex, Claude &amp; Cursor</p>
+        </div>
+        <button type="button" class="btn-mini" data-refresh="limits" title="Refresh provider limits">Refresh</button>
+      </div>
+      <div class="limits-grid" id="limits-body">
+        <div class="skeleton h-36"></div>
+        <div class="skeleton h-36"></div>
+        <div class="skeleton h-36"></div>
+        <div class="skeleton h-36"></div>
+      </div>
+    </section>
+
+    <!-- Row 3: PR Growth & Orchestration Sessions -->
+    <div class="two-col">
+      <section class="panel" id="panel-prs">
+        <div class="panel-head">
+          <div>
+            <h2>PR Growth</h2>
+            <p class="panel-meta" id="prs-meta">Cross-repo pull requests by rishi23root</p>
+          </div>
+          <div class="head-actions">
+            <div class="segmented small" id="pr-mode-selector">
+              <button type="button" data-mode="cumulative" class="active">Cumulative</button>
+              <button type="button" data-mode="daily">Daily</button>
+            </div>
+            <button type="button" class="btn-mini" data-refresh="prs" title="Refresh GitHub PRs">Refresh</button>
+          </div>
+        </div>
+        <div class="kpi-row" id="prs-kpis">
+          <div class="skeleton h-14"></div>
+          <div class="skeleton h-14"></div>
+          <div class="skeleton h-14"></div>
+          <div class="skeleton h-14"></div>
+        </div>
+        <div class="chart-box" id="prs-chart">
+          <div class="skeleton h-52"></div>
+        </div>
+        <div class="open-prs-wrap" id="prs-open-list"></div>
+      </section>
+
+      <section class="panel" id="panel-sessions">
+        <div class="panel-head">
+          <div>
+            <h2>Orchestration &amp; Sessions</h2>
+            <p class="panel-meta" id="sessions-meta">Threads, provider sessions &amp; sub-agents from T3 Code</p>
+          </div>
+          <button type="button" class="btn-mini" data-refresh="sessions" title="Refresh T3 session metrics">Refresh</button>
+        </div>
+        <div class="kpi-row" id="sessions-kpis">
+          <div class="skeleton h-14"></div>
+          <div class="skeleton h-14"></div>
+          <div class="skeleton h-14"></div>
+          <div class="skeleton h-14"></div>
+        </div>
+        <div class="chart-box" id="sessions-chart">
+          <div class="skeleton h-52"></div>
+        </div>
+        <div class="pills-row" id="sessions-providers"></div>
+      </section>
+    </div>
+
+    <!-- Row 4: ccusage Spend & Tokens -->
+    <section class="panel" id="panel-ccusage">
+      <div class="panel-head">
+        <div>
+          <h2>Token &amp; Spend Overview</h2>
+          <p class="panel-meta" id="ccusage-meta">Built on ccusage · API-equivalent cost estimate</p>
+        </div>
+        <div class="head-actions">
+          <div class="segmented small" id="ccusage-mode-selector">
+            <button type="button" data-mode="cost" class="active">Cost ($)</button>
+            <button type="button" data-mode="tokens">Tokens</button>
+          </div>
+          <button type="button" class="btn-mini" data-refresh="ccusage" title="Refresh ccusage">Refresh</button>
+        </div>
+      </div>
+
+      <div class="ccusage-layout">
+        <div class="chart-box" id="ccusage-chart">
+          <div class="skeleton h-56"></div>
+        </div>
+        <div class="table-wrap" id="ccusage-table">
+          <div class="skeleton h-56"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Zero background polling · Data fetched only when you open or refresh</span>
+      <span id="last-updated">—</span>
+    </footer>
+  </div>
+
+  <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

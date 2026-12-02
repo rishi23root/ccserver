@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+import json
+import mimetypes
+import signal
+import sys
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from server.cache import OnDemandCache
+from server.collectors.ccusage import collect_ccusage
+from server.collectors.github_prs import collect_prs
+from server.collectors.limits import collect_limits
+from server.collectors.system import collect_system
+from server.collectors.t3_sessions import collect_sessions
+from server.config import (
+    HOST,
+    PORT,
+    SNAPSHOT_CACHE_PATH,
+    TTL_CCUSAGE,
+    TTL_PRS,
+    TTL_SESSIONS,
+    TTL_SYSTEM,
+    WEB_DIR,
+)
+
+CACHE = OnDemandCache(persist_path=SNAPSHOT_CACHE_PATH)
+
+
+def _parse_days(qs: dict[str, list[str]], default: int = 30) -> int:
+    raw = (qs.get("days") or [str(default)])[0].strip().lower()
+    if raw in ("all", "0"):
+        return 0
+    try:
+        val = int(raw)
+        return max(1, min(365, val))
+    except ValueError:
+        return default
+
+
+def _parse_refresh(qs: dict[str, list[str]]) -> bool:
+    raw = (qs.get("refresh") or ["0"])[0].strip().lower()
+    return raw in ("1", "true", "yes")
+
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Keep systemd journal clean and concise
+        sys.stderr.write(f"[ccserver] {self.address_string()} - {format % args}\n")
+
+    def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_static(self, rel_path: str) -> None:
+        clean = rel_path.lstrip("/") or "index.html"
+        target = (WEB_DIR / clean).resolve()
+        if not str(target).startswith(str(WEB_DIR.resolve())) or not target.is_file():
+            self._send_json({"error": "Not found"}, status=HTTPStatus.NOT_FOUND)
+            return
+        ctype, _ = mimetypes.guess_type(str(target))
+        if not ctype:
+            ctype = "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype = f"{ctype}; charset=utf-8"
+        data = target.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        refresh = _parse_refresh(qs)
+
+        if path == "/api/health":
+            self._send_json({"ok": True, "service": "ccserver", "port": PORT})
+            return
+
+        if path == "/api/system":
+            res = CACHE.get("system", collect_system, ttl=TTL_SYSTEM, force_refresh=refresh, persist=False)
+            self._send_json(res)
+            return
+
+        if path == "/api/limits":
+            data = collect_limits(CACHE, force_refresh=refresh)
+            self._send_json({"ok": True, "data": data})
+            return
+
+        if path == "/api/ccusage":
+            res = CACHE.get("ccusage", collect_ccusage, ttl=TTL_CCUSAGE, force_refresh=refresh, persist=True)
+            days = _parse_days(qs, default=30)
+            if res["ok"] and res["data"] and days > 0:
+                sliced = dict(res["data"])
+                sliced["daily"] = (res["data"].get("daily") or [])[-days:]
+                res = dict(res, data=sliced)
+            self._send_json(res)
+            return
+
+        if path == "/api/sessions":
+            days = _parse_days(qs, default=30)
+            res = CACHE.get(
+                f"sessions:{days}",
+                lambda: collect_sessions(days=days),
+                ttl=TTL_SESSIONS,
+                force_refresh=refresh,
+                persist=False,
+            )
+            self._send_json(res)
+            return
+
+        if path == "/api/prs":
+            days = _parse_days(qs, default=30)
+            # Sync PRs using single shared cache key, then slice to requested window
+            base = CACHE.get(
+                "prs:all",
+                lambda: collect_prs(days=0),
+                ttl=TTL_PRS,
+                force_refresh=refresh,
+                persist=True,
+            )
+            if base["ok"] and base["data"] and days > 0:
+                full_series = base["data"].get("series") or []
+                sliced_series = full_series[-days:]
+                sliced_data = dict(base["data"])
+                sliced_data["series"] = sliced_series
+                summary = dict(base["data"]["summary"])
+                summary["windowCreated"] = sum(pt["created"] for pt in sliced_series)
+                summary["windowMerged"] = sum(pt["merged"] for pt in sliced_series)
+                summary["windowClosed"] = sum(pt["closed"] for pt in sliced_series)
+                sliced_data["summary"] = summary
+                base = dict(base, data=sliced_data)
+            self._send_json(base)
+            return
+
+        if path.startswith("/api/"):
+            self._send_json({"error": "Unknown endpoint"}, status=HTTPStatus.NOT_FOUND)
+            return
+
+        self._serve_static(path)
+
+
+def run() -> None:
+    server = ThreadingHTTPServer((HOST, PORT), DashboardHandler)
+    server.daemon_threads = True
+
+    def _shutdown(signum: int, _frame: Any) -> None:
+        sys.stderr.write(f"[ccserver] received signal {signum}, shutting down...\n")
+        server.shutdown()
+
+    signal.signal(signal.SIGTERM, _shutdown)
+    signal.signal(signal.SIGINT, _shutdown)
+
+    sys.stderr.write(f"[ccserver] listening on http://{HOST}:{PORT} (on-demand only, zero background polling)\n")
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    run()

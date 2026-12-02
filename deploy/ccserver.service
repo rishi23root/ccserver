@@ -1,0 +1,16 @@
+[Unit]
+Description=ccserver — On-demand machine, provider limits, orchestration & PR dashboard
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/rishi/projects/ccserver
+Environment=CCSERVER_HOST=127.0.0.1
+Environment=CCSERVER_PORT=6666
+Environment=PATH=/home/rishi/.local/bin:/home/rishi/.nvm/versions/node/v22.23.5/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -m server.app
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

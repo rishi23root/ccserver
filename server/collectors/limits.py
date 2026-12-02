@@ -1,0 +1,395 @@
+from __future__ import annotations
+
+import concurrent.futures
+import json
+import os
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from typing import Any
+
+from server.cache import OnDemandCache
+from server.config import (
+    CLAUDE_CREDS_PATH,
+    CODEX_AUTH_PATH,
+    CURSOR_CACHE_PATH,
+    CURSOR_CLI_CONFIG_PATH,
+    IST,
+    TTL_LIMITS_AGY,
+    TTL_LIMITS_CLAUDE,
+    TTL_LIMITS_CODEX,
+    TTL_LIMITS_CURSOR,
+)
+
+
+class RateLimitError(RuntimeError):
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _parse_iso(ts: str | None) -> float | None:
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if dt.year <= 1971:
+            return None
+        return dt.timestamp()
+    except Exception:
+        return None
+
+
+def _compute_pace(reset_ts: float | None, window_seconds: float | None, used_pct: float) -> dict[str, Any] | None:
+    if not reset_ts or not window_seconds or window_seconds <= 0:
+        return None
+    now = time.time()
+    remaining_secs = max(0.0, reset_ts - now)
+    elapsed_secs = max(0.0, window_seconds - remaining_secs)
+    expected_pct = round(min(100.0, max(0.0, (elapsed_secs / window_seconds) * 100.0)), 1)
+    delta = round(used_pct - expected_pct, 1)
+    status = "ahead" if delta > 12 else ("under" if delta < -12 else "on_pace")
+    return {"expectedPct": expected_pct, "deltaPct": delta, "status": status}
+
+
+def _format_reset_in(reset_ts: float | None) -> str | None:
+    if not reset_ts:
+        return None
+    secs = int(reset_ts - time.time())
+    if secs <= 0:
+        return "now"
+    days, rem = divmod(secs, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins, _ = divmod(rem, 60)
+    if days > 0:
+        return f"{days}d {hours}h"
+    if hours > 0:
+        return f"{hours}h {mins}m"
+    return f"{mins}m"
+
+
+def _fetch_antigravity() -> dict[str, Any]:
+    agy_bin = shutil.which("agy") or str(os.path.expanduser("~/.local/bin/agy"))
+    if not os.path.exists(agy_bin):
+        raise RuntimeError("agy CLI not installed")
+
+    res = subprocess.run(
+        [agy_bin, "--print", "/usage", "--output-format", "json", "--log-file", "/dev/null"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    if res.returncode != 0:
+        err = (res.stderr or res.stdout or "").strip()[:200]
+        raise RuntimeError(f"agy exited {res.returncode}: {err}")
+
+    payload = json.loads(res.stdout)
+    groups_raw = ((payload.get("command") or {}).get("data") or {}).get("groups") or []
+    groups: list[dict[str, Any]] = []
+    for g in groups_raw:
+        windows: list[dict[str, Any]] = []
+        for b in g.get("buckets") or []:
+            rem_frac = float(b.get("remaining_fraction", 1.0))
+            remaining_pct = round(max(0.0, min(100.0, rem_frac * 100.0)), 1)
+            used_pct = round(100.0 - remaining_pct, 1)
+            window_kind = b.get("window", "")
+            win_secs = 7 * 86400 if window_kind == "weekly" else (5 * 3600 if window_kind == "5h" else None)
+            reset_ts = _parse_iso(b.get("reset_time"))
+            windows.append(
+                {
+                    "id": b.get("id"),
+                    "label": "Weekly" if window_kind == "weekly" else ("5-hour" if window_kind == "5h" else b.get("name")),
+                    "window": window_kind,
+                    "usedPct": used_pct,
+                    "remainingPct": remaining_pct,
+                    "resetAt": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat() if reset_ts else None,
+                    "resetsIn": _format_reset_in(reset_ts),
+                    "pace": _compute_pace(reset_ts, win_secs, used_pct),
+                }
+            )
+        groups.append(
+            {
+                "name": g.get("name", "Antigravity"),
+                "description": g.get("description", ""),
+                "windows": windows,
+            }
+        )
+
+    return {
+        "id": "antigravity",
+        "name": "Antigravity",
+        "plan": "Google Antigravity",
+        "source": "agy --print /usage",
+        "groups": groups,
+    }
+
+
+def _fetch_codex() -> dict[str, Any]:
+    if not CODEX_AUTH_PATH.exists():
+        raise RuntimeError("Codex auth not found")
+    auth = json.loads(CODEX_AUTH_PATH.read_text(encoding="utf-8"))
+    tokens = auth.get("tokens") or {}
+    access_token = tokens.get("access_token")
+    if not access_token:
+        raise RuntimeError("Codex access token missing")
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "User-Agent": "ccserver/1.0",
+        "Accept": "application/json",
+    }
+    if tokens.get("account_id"):
+        headers["ChatGPT-Account-Id"] = tokens["account_id"]
+
+    req = urllib.request.Request("https://chatgpt.com/backend-api/wham/usage", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        retry_after = e.headers.get("Retry-After")
+        ra_val = float(retry_after) if retry_after and retry_after.isdigit() else None
+        if e.code == 429:
+            raise RateLimitError("Codex rate limited (429)", retry_after=ra_val or 180)
+        raise RuntimeError(f"Codex HTTP {e.code}")
+
+    rl = data.get("rate_limit") or {}
+    windows: list[dict[str, Any]] = []
+    for key, fallback_label in (("primary_window", "Primary"), ("secondary_window", "Secondary")):
+        w = rl.get(key)
+        if not isinstance(w, dict):
+            continue
+        used_pct = round(float(w.get("used_percent", 0.0)), 1)
+        remaining_pct = round(max(0.0, 100.0 - used_pct), 1)
+        win_secs = w.get("limit_window_seconds")
+        reset_at = w.get("reset_at")
+        reset_ts = float(reset_at) if reset_at else (
+            time.time() + float(w["reset_after_seconds"]) if w.get("reset_after_seconds") else None
+        )
+        if win_secs:
+            days = win_secs / 86400
+            if days >= 27:
+                label = "Monthly"
+            elif days >= 6:
+                label = "Weekly"
+            else:
+                label = f"{int(round(win_secs / 3600))}-hour"
+        else:
+            label = fallback_label
+        windows.append(
+            {
+                "id": f"codex-{key}",
+                "label": label,
+                "window": label.lower(),
+                "usedPct": used_pct,
+                "remainingPct": remaining_pct,
+                "resetAt": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat() if reset_ts else None,
+                "resetsIn": _format_reset_in(reset_ts),
+                "pace": _compute_pace(reset_ts, win_secs, used_pct),
+            }
+        )
+
+    plan_type = (data.get("plan_type") or "chatgpt").capitalize()
+    return {
+        "id": "codex",
+        "name": "Codex",
+        "plan": f"ChatGPT {plan_type}",
+        "source": "wham/usage",
+        "allowed": rl.get("allowed", True),
+        "limitReached": rl.get("limit_reached", False),
+        "groups": [{"name": f"Codex ({plan_type})", "windows": windows}],
+    }
+
+
+def _fetch_claude() -> dict[str, Any]:
+    if not CLAUDE_CREDS_PATH.exists():
+        raise RuntimeError("Claude credentials not found")
+    creds = json.loads(CLAUDE_CREDS_PATH.read_text(encoding="utf-8"))
+    oauth = creds.get("claudeAiOauth") or {}
+    token = oauth.get("accessToken")
+    if not token:
+        raise RuntimeError("Claude OAuth token missing")
+
+    req = urllib.request.Request(
+        "https://api.anthropic.com/api/oauth/usage",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "anthropic-beta": "oauth-2025-04-20",
+            "User-Agent": "claude-code/2.1.334",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        retry_after = e.headers.get("Retry-After")
+        ra_val = float(retry_after) if retry_after and retry_after.isdigit() else None
+        if e.code == 429:
+            raise RateLimitError("Anthropic usage API rate limited (429)", retry_after=ra_val or 300)
+        raise RuntimeError(f"Claude HTTP {e.code}")
+
+    windows: list[dict[str, Any]] = []
+    mapping = [
+        ("five_hour", "5-hour", 5 * 3600),
+        ("seven_day", "Weekly (All)", 7 * 86400),
+        ("seven_day_sonnet", "Weekly (Sonnet)", 7 * 86400),
+        ("seven_day_opus", "Weekly (Opus)", 7 * 86400),
+    ]
+    for field, label, win_secs in mapping:
+        w = data.get(field)
+        if not isinstance(w, dict) or w.get("utilization") is None:
+            continue
+        used_pct = round(float(w["utilization"]), 1)
+        remaining_pct = round(max(0.0, 100.0 - used_pct), 1)
+        reset_ts = _parse_iso(w.get("resets_at"))
+        windows.append(
+            {
+                "id": f"claude-{field}",
+                "label": label,
+                "window": field,
+                "usedPct": used_pct,
+                "remainingPct": remaining_pct,
+                "resetAt": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat() if reset_ts else None,
+                "resetsIn": _format_reset_in(reset_ts),
+                "pace": _compute_pace(reset_ts, win_secs, used_pct),
+            }
+        )
+
+    sub_type = (oauth.get("subscriptionType") or "pro").replace("_", " ").title()
+    tier = oauth.get("rateLimitTier") or ""
+    plan = f"Claude {sub_type}" + (f" · {tier.replace('default_claude_', '').replace('_', ' ')}" if tier else "")
+
+    return {
+        "id": "claude",
+        "name": "Claude",
+        "plan": plan,
+        "source": "anthropic oauth/usage",
+        "groups": [{"name": "Claude Code", "windows": windows}],
+    }
+
+
+def _fetch_cursor() -> dict[str, Any]:
+    if not CURSOR_CACHE_PATH.exists():
+        raise RuntimeError("Cursor local usage cache not found")
+    raw = json.loads(CURSOR_CACHE_PATH.read_text(encoding="utf-8"))
+    accounts = raw.get("accounts") or {}
+    if not accounts:
+        raise RuntimeError("No Cursor accounts in cache")
+
+    acct = next(iter(accounts.values()))
+    records = acct.get("records") or []
+    fetched_ms = acct.get("fetchedAtMs")
+
+    now_ist = datetime.now(IST)
+    today_start = now_ist.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000
+    d7_start = (now_ist.timestamp() - 7 * 86400) * 1000
+    d30_start = (now_ist.timestamp() - 30 * 86400) * 1000
+
+    today_cost = d7_cost = d30_cost = 0.0
+    today_tok = d7_tok = d30_tok = 0
+    for rec in records:
+        if not isinstance(rec, list) or len(rec) < 8:
+            continue
+        ts_ms = rec[0]
+        if ts_ms < d30_start:
+            continue
+        toks = int(rec[3] or 0) + int(rec[4] or 0) + int(rec[5] or 0) + int(rec[6] or 0)
+        cost = float(rec[7] or 0.0)
+        d30_cost += cost
+        d30_tok += toks
+        if ts_ms >= d7_start:
+            d7_cost += cost
+            d7_tok += toks
+        if ts_ms >= today_start:
+            today_cost += cost
+            today_tok += toks
+
+    email = None
+    if CURSOR_CLI_CONFIG_PATH.exists():
+        try:
+            cfg = json.loads(CURSOR_CLI_CONFIG_PATH.read_text(encoding="utf-8"))
+            email = (cfg.get("authInfo") or {}).get("email")
+        except Exception:
+            pass
+
+    return {
+        "id": "cursor",
+        "name": "Cursor",
+        "plan": email or "Cursor Account",
+        "source": "T3 Cursor cache",
+        "kind": "spend",
+        "syncedAt": datetime.fromtimestamp(fetched_ms / 1000.0, tz=timezone.utc).isoformat() if fetched_ms else None,
+        "metrics": {
+            "todayCost": round(today_cost, 2),
+            "todayTokens": today_tok,
+            "d7Cost": round(d7_cost, 2),
+            "d7Tokens": d7_tok,
+            "d30Cost": round(d30_cost, 2),
+            "d30Tokens": d30_tok,
+            "totalRecords": len(records),
+        },
+        "groups": [],
+    }
+
+
+def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[str, Any]:
+    specs = [
+        ("limits:antigravity", _fetch_antigravity, TTL_LIMITS_AGY, 60.0),
+        ("limits:codex", _fetch_codex, TTL_LIMITS_CODEX, 60.0),
+        ("limits:claude", _fetch_claude, TTL_LIMITS_CLAUDE, 180.0),
+        ("limits:cursor", _fetch_cursor, TTL_LIMITS_CURSOR, 30.0),
+    ]
+
+    results: dict[str, dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {
+            pool.submit(
+                cache.get,
+                key,
+                fn,
+                ttl,
+                force_refresh,
+                True,
+                min_bo,
+                900.0,
+            ): key.split(":", 1)[1]
+            for key, fn, ttl, min_bo in specs
+        }
+        for fut, name in futs.items():
+            results[name] = fut.result()
+
+    providers: list[dict[str, Any]] = []
+    risks: list[dict[str, str]] = []
+    for name in ("antigravity", "codex", "claude", "cursor"):
+        entry = results[name]
+        item = {
+            "id": name,
+            "ok": entry["ok"],
+            "cached": entry["cached"],
+            "stale": entry["stale"],
+            "fetchedAt": entry["fetchedAt"],
+            "ageSeconds": entry["ageSeconds"],
+            "warning": entry.get("warning"),
+            "error": entry.get("error"),
+            "data": entry["data"],
+        }
+        providers.append(item)
+
+        if entry["data"]:
+            for g in entry["data"].get("groups") or []:
+                for w in g.get("windows") or []:
+                    rem = w.get("remainingPct")
+                    if rem is not None and rem <= 20:
+                        risks.append(
+                            {
+                                "level": "high" if rem <= 10 else "warn",
+                                "source": f"{entry['data']['name']} · {g['name']}",
+                                "message": f"{w['label']} quota low: {rem:.0f}% remaining (resets in {w.get('resetsIn') or 'soon'})",
+                            }
+                        )
+
+    return {"providers": providers, "risks": risks}
