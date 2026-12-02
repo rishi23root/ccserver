@@ -253,10 +253,21 @@ function renderSystem(res) {
   meta.textContent = `${d.hostname} · ${d.cpuCores}c`;
 
   const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "";
-  const nvme = (d.disks || []).find((x) => x.mount === "/");
-  const proj = (d.disks || []).find((x) => x.mount === "/mnt/projects");
-  const diskPrimary = nvme || (d.disks || [])[0];
-  const diskCls = diskPrimary && diskPrimary.usedPct >= 90 ? "high" : diskPrimary && diskPrimary.usedPct >= 75 ? "warn" : "";
+  const pctCls = (p) => (p >= 90 ? "high" : p >= 75 ? "warn" : "");
+  const diskRowsHtml = (d.disks || [])
+    .map((k) => {
+      const name = k.mount === "/" ? "/ (NVMe)" : k.mount;
+      return `
+    <div class="sys-row sys-disk">
+      <div class="sys-row-top">
+        <span class="sys-row-lbl sys-disk-lbl" title="${esc(name)}">${esc(name)}</span>
+        <span class="sys-row-val">${fmtBytes(k.freeBytes)} free</span>
+      </div>
+      <div class="sys-bar"><span class="${pctCls(k.usedPct)}" style="width:${k.usedPct}%"></span></div>
+      <div class="sys-row-sub"><span>${fmtBytes(k.usedBytes)} of ${fmtBytes(k.totalBytes)}</span><span>${k.usedPct}% used</span></div>
+    </div>`;
+    })
+    .join("");
 
   const svcsHtml = (d.services || [])
     .map(
@@ -275,14 +286,7 @@ function renderSystem(res) {
       <div class="sys-row-sub"><span>${fmtBytes(d.memory.availableBytes)} available</span><span>${d.memory.usedPct}% used</span></div>
     </div>
 
-    <div class="sys-row">
-      <div class="sys-row-top">
-        <span class="sys-row-lbl">NVMe</span>
-        <span class="sys-row-val">${diskPrimary ? `${fmtBytes(diskPrimary.freeBytes)} free` : "—"}</span>
-      </div>
-      ${diskPrimary ? `<div class="sys-bar"><span class="${diskCls}" style="width:${diskPrimary.usedPct}%"></span></div>` : ""}
-      <div class="sys-row-sub"><span>${proj ? `/mnt/projects ${proj.usedPct}% (${fmtBytes(proj.freeBytes)} free)` : "root mount"}</span><span>${diskPrimary ? `${diskPrimary.usedPct}% used` : ""}</span></div>
-    </div>
+    ${diskRowsHtml}
 
     <div class="sys-row">
       <div class="sys-row-top">
