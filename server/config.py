@@ -1,8 +1,28 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from datetime import timedelta, timezone
 from pathlib import Path
+
+
+def _detect_github_author() -> str:
+    env_val = os.environ.get("CCSERVER_GITHUB_AUTHOR", "").strip()
+    if env_val:
+        return env_val
+    try:
+        res = subprocess.run(
+            ["gh", "api", "user", "--jq", ".login"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except Exception:
+        pass
+    return ""
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT_DIR / "web"
@@ -20,7 +40,7 @@ CURSOR_CLI_CONFIG_PATH = HOME / ".cursor" / "cli-config.json"
 CLAUDE_CREDS_PATH = HOME / ".claude" / ".credentials.json"
 CODEX_AUTH_PATH = HOME / ".codex" / "auth.json"
 
-GITHUB_AUTHOR = os.environ.get("CCSERVER_GITHUB_AUTHOR", "rishi23root")
+GITHUB_AUTHOR = _detect_github_author()
 
 IST = timezone(timedelta(hours=5, minutes=30))
 

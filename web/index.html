@@ -1,24 +1,30 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ccserver · backroom</title>
+  <title>ccserver</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="shell">
+    <!-- Header + Integrated Host Pulse -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true"></div>
-        <div>
+      <div class="brand-wrap">
+        <div class="brand">
+          <span class="pulse-dot" id="host-dot" title="Host status"></span>
           <h1 class="brand-title">ccserver</h1>
-          <div class="brand-sub" id="host-subtitle">backroom · on-demand telemetry</div>
+        </div>
+        <div class="host-pulse" id="system-body">
+          <span class="muted">connecting…</span>
         </div>
       </div>
 
       <div class="controls">
-        <div class="segmented" role="group" aria-label="Time window" id="window-selector">
+        <div class="segmented" role="group" aria-label="Timeframe" id="window-selector">
           <button type="button" data-days="7">7d</button>
           <button type="button" data-days="14">14d</button>
           <button type="button" data-days="30" class="active">30d</button>
@@ -26,140 +32,149 @@
           <button type="button" data-days="all">All</button>
         </div>
 
-        <button type="button" class="btn-ghost" id="refresh-all" title="Fetch fresh data now">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        <button type="button" class="btn-refresh" id="refresh-all" title="Pull fresh data now">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           <span>Refresh</span>
         </button>
 
-        <button type="button" class="btn-icon" id="theme-toggle" title="Toggle light/dark theme" aria-label="Toggle theme">
-          <svg id="theme-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <button type="button" class="btn-icon" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
         </button>
       </div>
     </header>
 
+    <!-- Risks Banner (only visible when attention needed) -->
     <section id="risks-banner" class="risks-banner hidden" aria-live="polite"></section>
 
-    <!-- Row 1: Compact Machine & Services Strip -->
-    <section class="sys-strip" id="panel-system">
-      <div class="sys-items" id="system-body">
-        <span class="sys-item">Loading host metrics…</span>
-      </div>
-      <button type="button" class="btn-mini" data-refresh="system" title="Refresh machine metrics">Refresh</button>
-    </section>
-
-    <!-- Row 2: Compact Provider Usage Limits -->
-    <section class="panel panel-compact" id="panel-limits">
-      <div class="panel-head">
-        <div class="inline-head">
-          <h2>Provider Limits</h2>
-          <span class="panel-meta" id="limits-meta">Remaining quota · tick = pace</span>
+    <!-- Row 1: 4 One-Glance Hero Metrics -->
+    <section class="hero-grid" id="hero-grid">
+      <article class="hero-card">
+        <div class="hero-top">
+          <span class="hero-label">PRs Merged</span>
+          <span class="hero-chip" id="hero-pr-chip">—</span>
         </div>
-        <button type="button" class="btn-mini" data-refresh="limits" title="Refresh provider limits">Refresh</button>
+        <div class="hero-value" id="hero-pr-val">—</div>
+        <div class="hero-sub" id="hero-pr-sub">Loading GitHub PRs…</div>
+      </article>
+
+      <article class="hero-card">
+        <div class="hero-top">
+          <span class="hero-label">Sub-agents</span>
+          <span class="hero-chip" id="hero-ses-chip">—</span>
+        </div>
+        <div class="hero-value" id="hero-ses-val">—</div>
+        <div class="hero-sub" id="hero-ses-sub">Loading T3 sessions…</div>
+      </article>
+
+      <article class="hero-card">
+        <div class="hero-top">
+          <span class="hero-label">API-Eq Spend</span>
+          <span class="hero-chip" id="hero-cc-chip">—</span>
+        </div>
+        <div class="hero-value" id="hero-cc-val">—</div>
+        <div class="hero-sub" id="hero-cc-sub">Loading ccusage…</div>
+      </article>
+
+      <article class="hero-card">
+        <div class="hero-top">
+          <span class="hero-label">Cost / Merged PR</span>
+          <span class="hero-chip" id="hero-eff-chip">—</span>
+        </div>
+        <div class="hero-value" id="hero-eff-val">—</div>
+        <div class="hero-sub" id="hero-eff-sub">Correlating spend &amp; merges…</div>
+      </article>
+    </section>
+
+    <!-- Row 2: Unified Provider Quotas Cluster -->
+    <section class="card" id="panel-limits">
+      <div class="card-head">
+        <div class="card-title-row">
+          <h2>Provider Quotas</h2>
+          <span class="card-hint">Remaining capacity · tick marks expected pace</span>
+        </div>
+        <button type="button" class="btn-subtle" data-refresh="limits">Refresh</button>
       </div>
-      <div class="limits-grid" id="limits-body">
-        <div class="skeleton h-24"></div>
-        <div class="skeleton h-24"></div>
-        <div class="skeleton h-24"></div>
-        <div class="skeleton h-24"></div>
+      <div class="quotas-cluster" id="limits-body">
+        <div class="skeleton h-20"></div>
+        <div class="skeleton h-20"></div>
+        <div class="skeleton h-20"></div>
+        <div class="skeleton h-20"></div>
       </div>
     </section>
 
-    <!-- Row 3: PR Growth & Orchestration Sessions -->
-    <div class="two-col">
-      <section class="panel" id="panel-prs">
-        <div class="panel-head">
-          <div>
+    <!-- Row 3: PR Growth & Orchestration Activity -->
+    <div class="split-2">
+      <section class="card" id="panel-prs">
+        <div class="card-head">
+          <div class="card-title-row">
             <h2>PR Growth</h2>
-            <p class="panel-meta" id="prs-meta">Cross-repo pull requests by rishi23root</p>
+            <span class="card-hint" id="prs-meta">—</span>
           </div>
-          <div class="head-actions">
-            <div class="segmented small" id="pr-mode-selector">
+          <div class="head-right">
+            <div class="segmented xs" id="pr-mode-selector">
               <button type="button" data-mode="cumulative" class="active">Cumulative</button>
               <button type="button" data-mode="daily">Daily</button>
             </div>
-            <button type="button" class="btn-mini" data-refresh="prs" title="Refresh GitHub PRs">Refresh</button>
+            <button type="button" class="btn-subtle" data-refresh="prs">Refresh</button>
           </div>
         </div>
-        <div class="kpi-row" id="prs-kpis">
-          <div class="skeleton h-14"></div>
-          <div class="skeleton h-14"></div>
-          <div class="skeleton h-14"></div>
-          <div class="skeleton h-14"></div>
-        </div>
-        <div class="chart-box" id="prs-chart">
+        <div class="chart-stage" id="prs-chart">
           <div class="skeleton h-52"></div>
         </div>
-        <div class="open-prs-wrap" id="prs-open-list"></div>
+        <div class="open-prs" id="prs-open-list"></div>
       </section>
 
-      <section class="panel" id="panel-sessions">
-        <div class="panel-head">
-          <div>
-            <h2>Orchestration &amp; Sessions</h2>
-            <p class="panel-meta" id="sessions-meta">Threads, provider sessions &amp; sub-agents from T3 Code</p>
+      <section class="card" id="panel-sessions">
+        <div class="card-head">
+          <div class="card-title-row">
+            <h2>Orchestration</h2>
+            <span class="card-hint" id="sessions-meta">—</span>
           </div>
-          <button type="button" class="btn-mini" data-refresh="sessions" title="Refresh T3 session metrics">Refresh</button>
+          <button type="button" class="btn-subtle" data-refresh="sessions">Refresh</button>
         </div>
-        <div class="kpi-row" id="sessions-kpis">
-          <div class="skeleton h-14"></div>
-          <div class="skeleton h-14"></div>
-          <div class="skeleton h-14"></div>
-          <div class="skeleton h-14"></div>
-        </div>
-        <div class="chart-box" id="sessions-chart">
+        <div class="chart-stage" id="sessions-chart">
           <div class="skeleton h-52"></div>
         </div>
-        <div class="pills-row" id="sessions-providers"></div>
+        <div class="share-bar-wrap" id="sessions-providers"></div>
       </section>
     </div>
 
-    <!-- Row 4: ccusage Spend & Tokens -->
-    <section class="panel" id="panel-ccusage">
-      <div class="panel-head">
-        <div>
-          <h2>Token &amp; Spend Overview</h2>
-          <p class="panel-meta" id="ccusage-meta">Built on ccusage · API-equivalent cost estimate</p>
+    <!-- Row 4: Spend, Models & Efficiency -->
+    <section class="card" id="panel-ccusage">
+      <div class="card-head">
+        <div class="card-title-row">
+          <h2>Spend &amp; Tokens</h2>
+          <span class="card-hint" id="ccusage-meta">—</span>
         </div>
-        <div class="head-actions">
-          <div class="segmented small" id="ccusage-mode-selector">
-            <button type="button" data-mode="cost" class="active">Cost ($)</button>
+        <div class="head-right">
+          <div class="segmented xs" id="ccusage-mode-selector">
+            <button type="button" data-mode="cost" class="active">Cost</button>
             <button type="button" data-mode="tokens">Tokens</button>
           </div>
-          <button type="button" class="btn-mini" data-refresh="ccusage" title="Refresh ccusage">Refresh</button>
+          <button type="button" class="btn-subtle" data-refresh="ccusage">Refresh</button>
         </div>
       </div>
 
-      <div class="ccusage-layout">
-        <div class="chart-box" id="ccusage-chart">
+      <div class="spend-grid">
+        <div class="chart-stage" id="ccusage-chart">
           <div class="skeleton h-56"></div>
         </div>
-        <div class="table-wrap" id="ccusage-table">
-          <div class="skeleton h-56"></div>
-        </div>
-      </div>
 
-      <div class="ccusage-subgrid">
-        <div class="subcard" id="efficiency-card">
-          <div class="subcard-head">
-            <h3>Cost per Merged PR</h3>
-            <span class="subcard-meta" id="efficiency-meta">Correlating ccusage spend with merged PRs</span>
+        <div class="spend-side">
+          <div class="segmented xs full" id="side-tab-selector">
+            <button type="button" data-tab="providers" class="active">Providers</button>
+            <button type="button" data-tab="models">Top Models</button>
+            <button type="button" data-tab="efficiency">$/PR Trend</button>
           </div>
-          <div class="efficiency-kpis" id="efficiency-kpis"></div>
-          <div class="chart-box small-chart" id="efficiency-chart"></div>
-        </div>
-
-        <div class="subcard" id="top-models-card">
-          <div class="subcard-head">
-            <h3>Top Models by Spend</h3>
-            <span class="subcard-meta">API-equivalent estimate across all providers</span>
+          <div id="spend-side-body" class="side-body">
+            <div class="skeleton h-48"></div>
           </div>
-          <div class="models-list" id="top-models-list"></div>
         </div>
       </div>
     </section>
 
     <footer class="footer">
-      <span>Zero background polling · Data fetched only when you open or refresh</span>
+      <span>On-demand only · zero background polling</span>
       <span id="last-updated">—</span>
     </footer>
   </div>
