@@ -415,8 +415,7 @@ function renderPrs(res) {
       </div>
     </div>` +
     (shown.length
-      ? shown
-          .slice(0, 6)
+      ? `<div class="pr-list-scroll">${shown
           .map((pr) => {
             const repo = (pr.repo || "").split("/").pop();
             let badge = `<span class="tag ok">clean</span>`;
@@ -429,7 +428,7 @@ function renderPrs(res) {
               ${badge}
             </a>`;
           })
-          .join("")
+          .join("")}</div>`
       : `<div class="muted-note">No open PRs currently need attention.</div>`);
 
   openWrap.querySelector("#pr-filter-selector")?.addEventListener("click", (e) => {
@@ -548,14 +547,14 @@ function renderSessions(res) {
   } else if (state.sessionsMode === "bars") {
     renderStackedBarChart(chart, {
       data: chartData,
-      height: 230,
+      height: 270,
       series: orchSeries,
       formatY: (v) => String(Math.round(v)),
     });
   } else {
     renderAreaLineChart(chart, {
       data: chartData,
-      height: 230,
+      height: 270,
       series: orchSeries,
       formatY: (v) => String(Math.round(v)),
     });

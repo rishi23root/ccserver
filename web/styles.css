@@ -801,6 +801,17 @@ html, body {
   color: var(--ink-3);
 }
 
+.pr-list-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-strong) transparent;
+}
+
 .pr-row {
   display: flex;
   align-items: center;
@@ -811,6 +822,7 @@ html, body {
   text-decoration: none;
   color: var(--ink);
   font-size: 13px;
+  flex-shrink: 0;
   transition: background 0.12s;
 }
 
