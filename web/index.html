@@ -16,19 +16,16 @@
           <span class="pulse-dot" id="host-dot" title="Host status"></span>
           <h1 class="brand-title">ccserver</h1>
         </div>
-        <span class="host-url" id="host-url">backroom</span>
+        <div class="uptime-pill" id="host-uptime" title="Host uptime &amp; load">up —</div>
       </div>
 
       <div class="controls">
-        <div class="window-wrap" title="Applies to KPIs, PR Growth, Orchestration, Spend & Top Models">
-          <span class="window-lbl">Window</span>
-          <div class="segmented" role="group" aria-label="Timeframe" id="window-selector">
-            <button type="button" data-days="7">7d</button>
-            <button type="button" data-days="14">14d</button>
-            <button type="button" data-days="30" class="active">30d</button>
-            <button type="button" data-days="90">90d</button>
-            <button type="button" data-days="all">All</button>
-          </div>
+        <div class="segmented top-filter" role="group" aria-label="Timeframe" id="window-selector" title="Timeframe window">
+          <button type="button" data-days="7">7d</button>
+          <button type="button" data-days="14">14d</button>
+          <button type="button" data-days="30" class="active">30d</button>
+          <button type="button" data-days="90">90d</button>
+          <button type="button" data-days="all">All</button>
         </div>
 
         <div class="pull-pill" title="Strictly on-demand — zero background polling">
@@ -53,45 +50,65 @@
 
     <!-- 12-Column Bento Grid -->
     <main class="bento">
-      <!-- TOP LEFT (7 cols): Compact 4 Hero KPIs + Machine & Services right below -->
-      <div class="top-left span-7">
-        <div class="hero-row">
-          <article class="card hero-card">
-            <div class="hero-top">
-              <span class="hero-label">PRs Merged</span>
-              <span class="hero-chip" id="hero-pr-chip">—</span>
-            </div>
-            <div class="hero-value" id="hero-pr-val">—</div>
-            <div class="hero-sub" id="hero-pr-sub">Loading PRs…</div>
-          </article>
+      <!-- TOP LEFT (4 cols): 2x2 Hero KPIs -->
+      <div class="hero-grid span-4">
+        <article class="card hero-card">
+          <div class="hero-top">
+            <span class="hero-label">PRs Merged</span>
+            <span class="hero-chip" id="hero-pr-chip">—</span>
+          </div>
+          <div class="hero-value" id="hero-pr-val">—</div>
+          <div class="hero-sub" id="hero-pr-sub">Loading PRs…</div>
+        </article>
 
-          <article class="card hero-card">
-            <div class="hero-top">
-              <span class="hero-label">Sub-agents</span>
-              <span class="hero-chip" id="hero-ses-chip">—</span>
-            </div>
-            <div class="hero-value" id="hero-ses-val">—</div>
-            <div class="hero-sub" id="hero-ses-sub">Loading T3…</div>
-          </article>
+        <article class="card hero-card">
+          <div class="hero-top">
+            <span class="hero-label">Sub-agents</span>
+            <span class="hero-chip" id="hero-ses-chip">—</span>
+          </div>
+          <div class="hero-value" id="hero-ses-val">—</div>
+          <div class="hero-sub" id="hero-ses-sub">Loading T3…</div>
+        </article>
 
-          <article class="card hero-card">
-            <div class="hero-top">
-              <span class="hero-label">API-Eq Spend</span>
-              <span class="hero-chip" id="hero-cc-chip">—</span>
-            </div>
-            <div class="hero-value" id="hero-cc-val">—</div>
-            <div class="hero-sub" id="hero-cc-sub">Loading ccusage…</div>
-          </article>
+        <article class="card hero-card">
+          <div class="hero-top">
+            <span class="hero-label">API-Eq Spend</span>
+            <span class="hero-chip" id="hero-cc-chip">—</span>
+          </div>
+          <div class="hero-value" id="hero-cc-val">—</div>
+          <div class="hero-sub" id="hero-cc-sub">Loading ccusage…</div>
+        </article>
 
-          <article class="card hero-card">
-            <div class="hero-top">
-              <span class="hero-label">Cost / Merged PR</span>
-              <span class="hero-chip" id="hero-eff-chip">—</span>
+        <article class="card hero-card">
+          <div class="hero-top">
+            <span class="hero-label">Cost / Merged PR</span>
+            <span class="hero-chip" id="hero-eff-chip">—</span>
+          </div>
+          <div class="hero-value" id="hero-eff-val">—</div>
+          <div class="hero-sub" id="hero-eff-sub">Correlating…</div>
+        </article>
+      </div>
+
+      <!-- TOP RIGHT (8 cols): Provider Limits (1 single row) + Machine & Services directly under -->
+      <div class="top-right span-8">
+        <section class="card" id="panel-limits">
+          <div class="card-head compact">
+            <div class="card-title-row">
+              <h2>Provider Limits</h2>
+              <span class="card-hint">left · pace tick</span>
             </div>
-            <div class="hero-value" id="hero-eff-val">—</div>
-            <div class="hero-sub" id="hero-eff-sub">Correlating…</div>
-          </article>
-        </div>
+            <button type="button" class="btn-refresh sm" data-refresh="limits" title="Refresh provider limits">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              <span>Refresh</span>
+            </button>
+          </div>
+          <div class="providers-grid" id="limits-body">
+            <div class="skeleton h-32"></div>
+            <div class="skeleton h-32"></div>
+            <div class="skeleton h-32"></div>
+            <div class="skeleton h-32"></div>
+          </div>
+        </section>
 
         <section class="card" id="panel-system">
           <div class="card-head compact">
@@ -108,30 +125,9 @@
             <div class="skeleton h-20"></div>
             <div class="skeleton h-20"></div>
             <div class="skeleton h-20"></div>
-            <div class="skeleton h-20"></div>
           </div>
         </section>
       </div>
-
-      <!-- TOP RIGHT (5 cols): Provider Limits (2x2 individual provider cards) -->
-      <section class="card span-5" id="panel-limits">
-        <div class="card-head compact">
-          <div class="card-title-row">
-            <h2>Provider Limits</h2>
-            <span class="card-hint">left · pace tick</span>
-          </div>
-          <button type="button" class="btn-refresh sm" data-refresh="limits" title="Refresh provider limits">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-            <span>Refresh</span>
-          </button>
-        </div>
-        <div class="providers-grid" id="limits-body">
-          <div class="skeleton h-32"></div>
-          <div class="skeleton h-32"></div>
-          <div class="skeleton h-32"></div>
-          <div class="skeleton h-32"></div>
-        </div>
-      </section>
 
       <!-- ROW 2: PR Growth (6 cols) + Orchestration (6 cols) — full-width edge-to-edge charts -->
       <section class="card span-6" id="panel-prs">

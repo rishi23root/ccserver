@@ -192,21 +192,21 @@ function renderRisks() {
   });
 }
 
-// 1. Machine & Services (4-tile strip right below Hero KPIs)
+// 1. Machine & Services (uptime in topbar + 3-tile strip under Provider Limits)
 function renderSystem(res) {
   const body = document.getElementById("system-body");
   const meta = document.getElementById("system-meta");
-  const hostUrl = document.getElementById("host-url");
+  const uptimeEl = document.getElementById("host-uptime");
 
   if (!res?.ok || !res.data) {
     body.innerHTML = `<div class="muted-note warn">Host unavailable: ${esc(res?.error || "unknown")}</div>`;
     return;
   }
   const d = res.data;
-  const urlStr = d.tailscale?.dnsName
-    ? `${d.tailscale.dnsName}:${window.location.port || "2300"}`
-    : d.hostname;
-  hostUrl.textContent = urlStr;
+  if (uptimeEl) {
+    uptimeEl.innerHTML = `up <strong>${esc(d.uptimeHuman)}</strong> · load ${d.load.m1}`;
+    uptimeEl.title = `${d.hostname} · 1m ${d.load.m1} · 5m ${d.load.m5} · 15m ${d.load.m15}`;
+  }
   meta.textContent = `${d.hostname} · ${d.cpuCores}c · ${d.tailscale?.ipv4 || "local"}`;
 
   const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "";
@@ -224,12 +224,6 @@ function renderSystem(res) {
 
   body.innerHTML = `
     <div class="sys-cell">
-      <div class="sys-top"><span>Uptime</span><span>load ${d.load.m1}</span></div>
-      <div class="sys-val">${esc(d.uptimeHuman)}</div>
-      <div class="sys-sub">5m ${d.load.m5} · 15m ${d.load.m15}</div>
-    </div>
-
-    <div class="sys-cell">
       <div class="sys-top"><span>RAM</span><span>${d.memory.usedPct}%</span></div>
       <div class="sys-val">${fmtBytes(d.memory.usedBytes)}</div>
       <div class="sys-sub">of ${fmtBytes(d.memory.totalBytes)} (${fmtBytes(d.memory.availableBytes)} free)</div>
@@ -246,7 +240,7 @@ function renderSystem(res) {
     <div class="sys-cell">
       <div class="sys-top"><span>Services</span><span>systemd</span></div>
       <div class="svc-inline">${svcsHtml}</div>
-      <div class="sys-sub">${esc(d.tailscale?.ipv4 || "local")}</div>
+      <div class="sys-sub">5m ${d.load.m5} · 15m ${d.load.m15}</div>
     </div>
   `;
 }
