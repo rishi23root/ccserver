@@ -20,11 +20,17 @@ A lightweight, **strictly on-demand** telemetry dashboard for self-hosted AI cod
 
 | Panel | Data Source | Details |
 |---|---|---|
-| **Host Pulse** | `/proc/uptime`, `/proc/meminfo`, `df`, `systemctl --user` | Hostname, uptime, load average, RAM %, disk usage, and key service status integrated into the header |
-| **Provider Quotas** | • **Antigravity**: `agy --print /usage --output-format json`<br>• **Claude**: `~/.claude/.credentials.json` (`oauth/usage`)<br>• **Codex**: `~/.codex/auth.json` (`wham/usage`)<br>• **Cursor**: `~/.config/cursor/auth.json` (`GetCurrentPeriodUsage`) | Remaining capacity bars, reset countdowns, and vertical pace ticks (expected remaining % for time left in window) |
-| **PR Growth** | `gh api graphql` + local SQLite cache (`data/pr_cache.sqlite`) | Cross-repo Created / Merged / Closed / Open PRs, Cumulative vs Daily chart, and an Open PR triage list with **Attention** filter (merge conflicts & failing CI) |
-| **Orchestration** | Read-only SQLite (`~/.t3/userdata/statev2.sqlite?mode=ro`) | Threads generated, provider sessions, sub-agents called, active runs, orchestration leverage ratio, and provider share bar |
-| **Spend & Tokens** | `ccusage daily --json --by-agent` | Stacked daily Cost/Tokens chart plus switchable **Providers**, **Top Models**, and **$/Merged PR** efficiency tabs |
+| **Hero KPIs** | Cross-collector rollup | Merged PRs & merge rate, Sub-agents & orchestration leverage, API-equivalent spend & tokens, and correlated Cost / Merged PR |
+| **Provider Limits** | • **Antigravity**: `agy --print /usage --output-format json`<br>• **Claude**: `~/.claude/.credentials.json` (`oauth/usage`)<br>• **Codex**: `~/.codex/auth.json` (`wham/usage`)<br>• **Cursor**: `~/.config/cursor/auth.json` (`GetCurrentPeriodUsage`) | Dedicated card per provider with health badge (`Healthy` / `Watch` / `Low` / `Depleted`), remaining capacity bars, reset countdowns, and vertical pace ticks |
+| **Machine & Services** | `/proc/uptime`, `/proc/meminfo`, `df`, `systemctl --user` | Full-width 4-tile host strip: uptime & load averages, RAM usage, NVMe & projects storage, and `systemd --user` service status |
+| **PR Growth** | `gh api graphql` + local SQLite cache (`data/pr_cache.sqlite`) | Cross-repo Created / Merged / Closed / Open PRs, Cumulative vs Daily chart, and an Open PR triage list with **Needs Attention** filter (merge conflicts & failing CI) |
+| **Orchestration** | Read-only SQLite (`~/.t3/userdata/statev2.sqlite?mode=ro`) | Daily Bars / Trend chart (auto-trimming empty leading days), 4-stat summary strip, active runs, and provider thread share bar |
+| **Spend, Models & $/PR** | `ccusage daily --json --by-agent` | Stacked daily Cost/Tokens chart, dedicated **Top Models** breakdown, and switchable **Providers** / **$/PR** efficiency panel |
+
+### Shortcuts & Interactions
+
+- **Clickable Alert Pills**: Click any top alert (low quota, merge conflicts, failing CI) to scroll to and highlight the exact card or PR list.
+- **Keyboard Shortcuts**: `r` refreshes all panels, `t` toggles light/dark theme, `Esc` clears an active highlight.
 
 ---
 

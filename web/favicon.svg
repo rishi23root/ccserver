@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#181816"/>
+  <!-- Top Server Blade -->
+  <rect x="11" y="13" width="42" height="11" rx="3" fill="#2a2925" stroke="#44413a" stroke-width="1.5"/>
+  <circle cx="18" cy="18.5" r="2.2" fill="#10a37f"/>
+  <rect x="25" y="17.2" width="22" height="2.6" rx="1.3" fill="#6e6a62"/>
+  <!-- Middle Server Blade -->
+  <rect x="11" y="26.5" width="42" height="11" rx="3" fill="#2a2925" stroke="#44413a" stroke-width="1.5"/>
+  <circle cx="18" cy="32" r="2.2" fill="#d97757"/>
+  <rect x="25" y="30.7" width="22" height="2.6" rx="1.3" fill="#6e6a62"/>
+  <!-- Bottom Server Blade -->
+  <rect x="11" y="40" width="42" height="11" rx="3" fill="#2a2925" stroke="#44413a" stroke-width="1.5"/>
+  <circle cx="18" cy="45.5" r="2.2" fill="#8c7bd1"/>
+  <rect x="25" y="44.2" width="14" height="2.6" rx="1.3" fill="#6e6a62"/>
+  <circle cx="46" cy="45.5" r="1.8" fill="#10a37f"/>
+</svg>

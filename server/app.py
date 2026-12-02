@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import json
 import mimetypes
 import signal
@@ -56,33 +57,67 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Keep systemd journal clean and concise
         sys.stderr.write(f"[ccserver] {self.address_string()} - {format % args}\n")
 
+    def _accepts_gzip(self) -> bool:
+        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
+    def _write_body(self, data: bytes) -> None:
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        use_gzip = len(body) > 1024 and self._accepts_gzip()
+        if use_gzip:
+            body = gzip.compress(body, compresslevel=5)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        self._write_body(body)
 
     def _serve_static(self, rel_path: str) -> None:
         clean = rel_path.lstrip("/") or "index.html"
+        if clean == "favicon.ico":
+            clean = "favicon.svg"
         target = (WEB_DIR / clean).resolve()
         if not str(target).startswith(str(WEB_DIR.resolve())) or not target.is_file():
             self._send_json({"error": "Not found"}, status=HTTPStatus.NOT_FOUND)
             return
+        st = target.stat()
+        etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
         ctype, _ = mimetypes.guess_type(str(target))
-        if not ctype:
+        if target.suffix == ".svg":
+            ctype = "image/svg+xml"
+        elif not ctype:
             ctype = "application/octet-stream"
-        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json", "image/svg+xml"):
             ctype = f"{ctype}; charset=utf-8"
         data = target.read_bytes()
+        use_gzip = len(data) > 1024 and self._accepts_gzip()
+        if use_gzip:
+            data = gzip.compress(data, compresslevel=5)
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", ctype)
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("ETag", etag)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        self.wfile.write(data)
+        self._write_body(data)
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)

@@ -785,5 +785,19 @@ document.getElementById("side-tab-selector").addEventListener("click", (e) => {
   renderSidePanel();
 });
 
+// Keyboard shortcuts: r = refresh, t = toggle theme, Esc = clear alert highlight
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target?.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  if (e.key === "r") {
+    loadAll(true);
+  } else if (e.key === "t") {
+    document.getElementById("theme-toggle").click();
+  } else if (e.key === "Escape") {
+    clearHighlight();
+  }
+});
+
 initTheme();
 loadAll(false);

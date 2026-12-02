@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from server.config import GITHUB_AUTHOR, IST, PR_CACHE_DB_PATH
+from server.config import IST, PR_CACHE_DB_PATH, get_github_author
 
 SEARCH_QUERY = """
 query($q: String!, $cursor: String) {
@@ -239,7 +239,9 @@ def _sync_prs(conn: sqlite3.Connection, author: str) -> None:
     conn.commit()
 
 
-def collect_prs(days: int = 30, author: str = GITHUB_AUTHOR) -> dict[str, Any]:
+def collect_prs(days: int = 30, author: str | None = None) -> dict[str, Any]:
+    if not author:
+        author = get_github_author()
     conn = sqlite3.connect(PR_CACHE_DB_PATH, timeout=5.0)
     conn.row_factory = sqlite3.Row
     try:

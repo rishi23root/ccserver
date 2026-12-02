@@ -3,10 +3,12 @@ from __future__ import annotations
 import os
 import subprocess
 from datetime import timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 
-def _detect_github_author() -> str:
+@lru_cache(maxsize=1)
+def get_github_author() -> str:
     env_val = os.environ.get("CCSERVER_GITHUB_AUTHOR", "").strip()
     if env_val:
         return env_val
@@ -39,8 +41,6 @@ CURSOR_AUTH_PATH = HOME / ".config" / "cursor" / "auth.json"
 CURSOR_CLI_CONFIG_PATH = HOME / ".cursor" / "cli-config.json"
 CLAUDE_CREDS_PATH = HOME / ".claude" / ".credentials.json"
 CODEX_AUTH_PATH = HOME / ".codex" / "auth.json"
-
-GITHUB_AUTHOR = _detect_github_author()
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
