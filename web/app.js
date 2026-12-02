@@ -11,6 +11,7 @@ const state = {
   highlightTimer: null,
   highlightedEl: null,
   activeAlertBtn: null,
+  risksOpen: false,
   data: {
     system: null,
     limits: null,
@@ -152,6 +153,10 @@ document.addEventListener("click", (e) => {
 });
 
 // Clickable top risk notifications
+const PHONE_MQ = window.matchMedia("(max-width: 720px)");
+PHONE_MQ.addEventListener("change", () => {
+  if (state.data.system || state.data.limits) renderRisks();
+});
 function renderRisks() {
   const banner = document.getElementById("risks-banner");
   const dot = document.getElementById("host-dot");
@@ -168,23 +173,52 @@ function renderRisks() {
     return;
   }
   banner.classList.remove("hidden");
-  banner.innerHTML = risks
-    .map(
-      (r) =>
-        `<button type="button" class="risk-btn ${r.level === "high" ? "high" : ""}" data-target="${esc(r.target || "")}" data-level="${esc(r.level || "medium")}">
+  // On phones high alerts come first (stable within each level); desktop keeps collector order
+  if (PHONE_MQ.matches) risks.sort((a, b) => (b.level === "high") - (a.level === "high"));
+  const highCount = risks.filter((r) => r.level === "high").length;
+  const warnCount = risks.length - highCount;
+  const summary = `${risks.length} alert${risks.length === 1 ? "" : "s"}`;
+  banner.classList.toggle("open", state.risksOpen);
+  banner.innerHTML =
+    `<button type="button" class="risks-toggle ${highCount ? "has-high" : ""}" id="risks-toggle" aria-expanded="${state.risksOpen}" aria-controls="risks-list">
+      <span class="risk-dot ${highCount ? "high" : ""}"></span>
+      <strong>${summary}</strong>
+      ${highCount ? `<span class="risks-count high">${highCount} high</span>` : ""}
+      ${warnCount ? `<span class="risks-count">${warnCount} warning${warnCount === 1 ? "" : "s"}</span>` : ""}
+      <span class="risks-chev" aria-hidden="true">▾</span>
+    </button>
+    <div class="risks-list" id="risks-list">` +
+    risks
+      .map(
+        (r) =>
+          `<button type="button" class="risk-btn ${r.level === "high" ? "high" : ""}" data-target="${esc(r.target || "")}" data-level="${esc(r.level || "medium")}" title="${esc(r.source)}: ${esc(r.message)}">
           <span class="risk-dot ${r.level === "high" ? "high" : ""}"></span>
-          <strong>${esc(r.source)}:</strong>
-          <span>${esc(r.message)}</span>
+          <span class="risk-text"><strong>${esc(r.source)}:</strong> <span class="risk-msg">${esc(r.message)}</span></span>
           <span class="risk-arrow">↗</span>
         </button>`
-    )
-    .join("");
+      )
+      .join("") +
+    `</div>`;
+
+  banner.querySelector("#risks-toggle").addEventListener("click", () => {
+    state.risksOpen = !state.risksOpen;
+    banner.classList.toggle("open", state.risksOpen);
+    banner.querySelector("#risks-toggle").setAttribute("aria-expanded", String(state.risksOpen));
+  });
 
   banner.querySelectorAll(".risk-btn").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const target = btn.dataset.target || "";
       const level = btn.dataset.level || "medium";
+      // On phones the list is a dropdown: close it so the jump target is visible
+      if (state.risksOpen && PHONE_MQ.matches) {
+        state.risksOpen = false;
+        banner.classList.remove("open");
+        const tg = banner.querySelector("#risks-toggle");
+        tg.setAttribute("aria-expanded", "false");
+        tg.focus({ preventScroll: true });
+      }
       if (target === "prs:attention") {
         state.prFilter = "attention";
         if (state.data.prs) renderPrs(state.data.prs);
