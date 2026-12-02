@@ -35,6 +35,7 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
         now_ist = datetime.now(IST)
         today_str = now_ist.strftime("%Y-%m-%d")
         d7_str = (now_ist - timedelta(days=6)).strftime("%Y-%m-%d")
+        win_cutoff = (now_ist - timedelta(days=days - 1)).strftime("%Y-%m-%d") if days > 0 else None
 
         # Threads
         total_threads = 0
@@ -53,7 +54,8 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
             prov = row["default_provider"] or "unknown"
             day = _iso_to_ist_day(row["created_at"])
             total_threads += 1
-            threads_by_provider[prov] += 1
+            if win_cutoff is None or (day and day >= win_cutoff):
+                threads_by_provider[prov] += 1
             is_sub = _is_subagent_thread(tid)
             if is_sub:
                 subagent_threads += 1

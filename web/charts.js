@@ -1,4 +1,4 @@
-// Crisp, high-DPI SVG charts with smooth splines, gradient fills, and crosshair hover.
+// Full-width, crisp SVG charts sized dynamically to container width (zero letterboxing).
 
 const tooltipEl = document.getElementById("chart-tooltip");
 let gradCounter = 0;
@@ -56,15 +56,20 @@ function smoothPath(pts) {
   return d;
 }
 
+function measureWidth(container) {
+  const cw = container?.clientWidth || container?.getBoundingClientRect?.().width || 0;
+  return Math.max(320, Math.round(cw || 680));
+}
+
 export function renderAreaLineChart(container, { data, series, height = 225, formatY = (v) => String(v) }) {
   if (!data || !data.length) {
     container.innerHTML = `<div class="muted-note">No data for this window.</div>`;
     return;
   }
 
-  const W = 580;
+  const W = measureWidth(container);
   const H = height;
-  const pad = { t: 14, r: 12, b: 28, l: 48 };
+  const pad = { t: 12, r: 14, b: 26, l: 46 };
   const iw = W - pad.l - pad.r;
   const ih = H - pad.t - pad.b;
 
@@ -84,14 +89,16 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
     const val = (yMax / ticks) * i;
     const y = yAt(val);
     gridSvg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="var(--hairline)" stroke-dasharray="${i === 0 ? "" : "3,3"}" />`;
-    gridSvg += `<text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="11.5">${formatY(val)}</text>`;
+    gridSvg += `<text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${formatY(val)}</text>`;
   }
 
-  const labelEvery = Math.max(1, Math.ceil(data.length / 5));
+  const maxLabels = Math.max(4, Math.min(8, Math.floor(iw / 95)));
+  const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
   let xLabelsSvg = "";
   data.forEach((pt, i) => {
     if (i === 0 || i === data.length - 1 || i % labelEvery === 0) {
-      xLabelsSvg += `<text x="${xAt(i)}" y="${H - 6}" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="11.5">${shortDate(pt.date)}</text>`;
+      const anchor = i === 0 ? "start" : i === data.length - 1 ? "end" : "middle";
+      xLabelsSvg += `<text x="${xAt(i)}" y="${H - 5}" text-anchor="${anchor}" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${shortDate(pt.date)}</text>`;
     }
   });
 
@@ -107,7 +114,7 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
       const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${(pad.t + ih).toFixed(1)} L${pts[0][0].toFixed(1)},${(pad.t + ih).toFixed(1)} Z`;
       pathsSvg += `<path d="${areaD}" fill="url(#${gid})" />`;
     }
-    pathsSvg += `<path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.4}" stroke-linecap="round" />`;
+    pathsSvg += `<path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" stroke-linecap="round" />`;
   });
 
   const crosshairSvg = `<line class="xhair" x1="0" x2="0" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--hairline-strong)" stroke-width="1.2" style="opacity:0;pointer-events:none" />`;
@@ -172,9 +179,9 @@ export function renderStackedBarChart(container, { data, series, height = 225, f
     return;
   }
 
-  const W = 580;
+  const W = measureWidth(container);
   const H = height;
-  const pad = { t: 14, r: 12, b: 28, l: 48 };
+  const pad = { t: 12, r: 12, b: 26, l: 48 };
   const iw = W - pad.l - pad.r;
   const ih = H - pad.t - pad.b;
 
@@ -193,12 +200,13 @@ export function renderStackedBarChart(container, { data, series, height = 225, f
     const val = (yMax / ticks) * i;
     const y = yAt(val);
     gridSvg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="var(--hairline)" stroke-dasharray="${i === 0 ? "" : "3,3"}" />`;
-    gridSvg += `<text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="11.5">${formatY(val)}</text>`;
+    gridSvg += `<text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${formatY(val)}</text>`;
   }
 
   const slotW = iw / data.length;
-  const barW = Math.max(4, Math.min(28, slotW * 0.7));
-  const labelEvery = Math.max(1, Math.ceil(data.length / 5));
+  const barW = Math.max(5, Math.min(34, slotW * 0.7));
+  const maxLabels = Math.max(4, Math.min(8, Math.floor(iw / 95)));
+  const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
 
   let barsSvg = "";
   let xLabelsSvg = "";
@@ -219,7 +227,7 @@ export function renderStackedBarChart(container, { data, series, height = 225, f
     });
 
     if (i === 0 || i === data.length - 1 || i % labelEvery === 0) {
-      xLabelsSvg += `<text x="${xCenter.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="11.5">${shortDate(pt.date)}</text>`;
+      xLabelsSvg += `<text x="${xCenter.toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${shortDate(pt.date)}</text>`;
     }
 
     hitSvg += `<rect data-idx="${i}" x="${(pad.l + i * slotW).toFixed(1)}" y="${pad.t}" width="${slotW.toFixed(1)}" height="${ih}" fill="transparent" style="cursor:pointer" />`;

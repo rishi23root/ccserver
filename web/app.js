@@ -2,9 +2,9 @@ import { renderAreaLineChart, renderStackedBarChart } from "/charts.js";
 
 const state = {
   days: "30",
-  prMode: "cumulative",
-  prFilter: "attention", // Default to Needs Attention
-  sessionsMode: "bars",  // Daily Bars default (clean, no flat-zero spaghetti)
+  prMode: "cumulative",  // Default: Cumulative
+  prFilter: "attention", // Default: Needs Attention
+  sessionsMode: "lines", // Default: Trend
   ccusageMode: "cost",
   sideTab: "providers",
   lastPullMs: null,
@@ -123,6 +123,7 @@ function clearHighlight() {
   }
 }
 
+// Crisp, unmistakable 2.2s highlight
 function highlightElement(el, level = "medium", btn = null) {
   clearHighlight();
   if (!el) return;
@@ -135,10 +136,9 @@ function highlightElement(el, level = "medium", btn = null) {
     btn.classList.add("active-alert");
     state.activeAlertBtn = btn;
   }
-  state.highlightTimer = setTimeout(clearHighlight, 5500);
+  state.highlightTimer = setTimeout(clearHighlight, 2200);
 }
 
-// Click anywhere outside alerts to clear an active highlight early
 document.addEventListener("click", (e) => {
   if (state.highlightedEl && !e.target.closest(".risk-btn") && !state.highlightedEl.contains(e.target)) {
     clearHighlight();
@@ -184,7 +184,7 @@ function renderRisks() {
         highlightElement(document.getElementById("prs-open-list"), level, btn);
       } else if (target.startsWith("limits:")) {
         const prov = target.split(":")[1];
-        highlightElement(document.getElementById(`quota-${prov}`) || document.getElementById("limits-body"), level, btn);
+        highlightElement(document.getElementById(`quota-${prov}`) || document.getElementById("panel-limits"), level, btn);
       } else {
         highlightElement(document.getElementById("panel-system"), level, btn);
       }
@@ -192,7 +192,7 @@ function renderRisks() {
   });
 }
 
-// 1. Machine & Services (full-width 4-tile strip)
+// 1. Machine & Services (4-tile strip right below Hero KPIs)
 function renderSystem(res) {
   const body = document.getElementById("system-body");
   const meta = document.getElementById("system-meta");
@@ -207,7 +207,7 @@ function renderSystem(res) {
     ? `${d.tailscale.dnsName}:${window.location.port || "2300"}`
     : d.hostname;
   hostUrl.textContent = urlStr;
-  meta.textContent = `${d.hostname} · ${d.cpuCores} cores · ${d.tailscale?.ipv4 || "local"}`;
+  meta.textContent = `${d.hostname} · ${d.cpuCores}c · ${d.tailscale?.ipv4 || "local"}`;
 
   const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "";
   const nvme = (d.disks || []).find((x) => x.mount === "/");
@@ -224,38 +224,38 @@ function renderSystem(res) {
 
   body.innerHTML = `
     <div class="sys-cell">
-      <div class="sys-top"><span>Uptime &amp; Load</span><span>1m ${d.load.m1}</span></div>
+      <div class="sys-top"><span>Uptime</span><span>load ${d.load.m1}</span></div>
       <div class="sys-val">${esc(d.uptimeHuman)}</div>
       <div class="sys-sub">5m ${d.load.m5} · 15m ${d.load.m15}</div>
     </div>
 
     <div class="sys-cell">
-      <div class="sys-top"><span>Memory (RAM)</span><span>${d.memory.usedPct}% used</span></div>
+      <div class="sys-top"><span>RAM</span><span>${d.memory.usedPct}%</span></div>
       <div class="sys-val">${fmtBytes(d.memory.usedBytes)}</div>
       <div class="sys-sub">of ${fmtBytes(d.memory.totalBytes)} (${fmtBytes(d.memory.availableBytes)} free)</div>
       <div class="sys-bar"><span class="${memCls}" style="width:${d.memory.usedPct}%"></span></div>
     </div>
 
     <div class="sys-cell">
-      <div class="sys-top"><span>NVMe Storage</span><span>${diskPrimary ? `${diskPrimary.usedPct}% used` : "—"}</span></div>
+      <div class="sys-top"><span>NVMe</span><span>${diskPrimary ? `${diskPrimary.usedPct}%` : "—"}</span></div>
       <div class="sys-val">${diskPrimary ? `${fmtBytes(diskPrimary.freeBytes)} free` : "—"}</div>
-      <div class="sys-sub">${proj ? `/mnt/projects ${proj.usedPct}% (${fmtBytes(proj.freeBytes)} free)` : "root mount"}</div>
+      <div class="sys-sub">${proj ? `projects ${proj.usedPct}% (${fmtBytes(proj.freeBytes)} free)` : "root"}</div>
       ${diskPrimary ? `<div class="sys-bar"><span class="${diskCls}" style="width:${diskPrimary.usedPct}%"></span></div>` : ""}
     </div>
 
     <div class="sys-cell">
-      <div class="sys-top"><span>Services</span><span>systemd --user</span></div>
+      <div class="sys-top"><span>Services</span><span>systemd</span></div>
       <div class="svc-inline">${svcsHtml}</div>
-      <div class="sys-sub">${esc(d.tailscale?.dnsName || d.hostname)}</div>
+      <div class="sys-sub">${esc(d.tailscale?.ipv4 || "local")}</div>
     </div>
   `;
 }
 
-// 2. Individual Provider Limit Cards (4 dedicated cards)
+// 2. Individual Provider Limit Cards (2x2 grid on Top Right)
 function renderLimits(res) {
   const body = document.getElementById("limits-body");
   if (!res?.ok || !res.data) {
-    body.innerHTML = `<div class="card span-12"><div class="muted-note warn">Failed to load limits: ${esc(res?.error || "unknown")}</div></div>`;
+    body.innerHTML = `<div class="muted-note warn">Failed to load limits: ${esc(res?.error || "unknown")}</div>`;
     return;
   }
 
@@ -277,7 +277,6 @@ function renderLimits(res) {
           </article>`;
       }
 
-      // Determine overall provider health badge from lowest remaining %
       const allWindows = (d.groups || []).flatMap((g) => g.windows || []);
       const minRem = allWindows.length ? Math.min(...allWindows.map((w) => w.remainingPct)) : 100;
       let statusCls = "ok";
@@ -304,24 +303,18 @@ function renderLimits(res) {
                 expRem != null
                   ? `<div class="q-pace" style="left:${Math.min(99, Math.max(1, expRem))}%" title="Expected remaining at even pace: ${expRem}%"></div>`
                   : "";
-              const resetTxt = w.resetsIn ? `resets in ${w.resetsIn}` : "";
-              const paceTxt = expRem != null ? `pace ${Math.round(expRem)}%` : "";
+              const resetTxt = w.resetsIn ? ` · ${w.resetsIn}` : "";
 
               return `
                 <div class="q-bar-item">
                   <div class="q-bar-top">
                     <span class="q-bar-lbl">${esc(w.label)}</span>
-                    <span class="q-bar-val ${valCls}">${w.remainingPct.toFixed(0)}%</span>
+                    <span class="q-bar-val"><strong class="${valCls}">${w.remainingPct.toFixed(0)}%</strong>${esc(resetTxt)}</span>
                   </div>
                   <div class="q-track">
                     <div class="q-fill" style="width:${w.remainingPct}%;background:${barColor}"></div>
                     ${paceTick}
                   </div>
-                  ${
-                    resetTxt || paceTxt
-                      ? `<div class="q-bar-sub"><span>${esc(resetTxt)}</span><span>${esc(paceTxt)}</span></div>`
-                      : ""
-                  }
                 </div>`;
             })
             .join("");
@@ -443,7 +436,7 @@ function renderPrs(res) {
   });
 }
 
-// 4. Orchestration + Hero Card #2 (trimmed leading zeros + Daily Bars default)
+// 4. Orchestration + Hero Card #2 (Trend default, trimmed leading zeros)
 function renderSessions(res) {
   const chart = document.getElementById("sessions-chart");
   const kpisWrap = document.getElementById("sessions-kpis");
@@ -464,9 +457,9 @@ function renderSessions(res) {
 
   document.getElementById("hero-ses-val").textContent = subagents.toLocaleString();
   const sesChip = document.getElementById("hero-ses-chip");
-  sesChip.textContent = `${s.orchestrationLeverage}× leverage`;
+  sesChip.textContent = `${s.orchestrationLeverage}× lev`;
   sesChip.className = "hero-chip accent";
-  document.getElementById("hero-ses-sub").textContent = `${threads.toLocaleString()} threads · ${sessions.toLocaleString()} sessions · ${s.activeRuns} active`;
+  document.getElementById("hero-ses-sub").textContent = `${threads.toLocaleString()} threads · ${sessions.toLocaleString()} ses · ${s.activeRuns} active`;
 
   kpisWrap.innerHTML = `
     <div class="orch-kpi"><span class="orch-kpi-lbl">Sub-agents</span><span class="orch-kpi-val">${subagents.toLocaleString()}</span></div>
@@ -475,7 +468,7 @@ function renderSessions(res) {
     <div class="orch-kpi"><span class="orch-kpi-lbl">Active Runs</span><span class="orch-kpi-val">${s.activeRuns}</span></div>
   `;
 
-  // Trim dead flat leading-zero days so the chart fills the canvas cleanly
+  // Trim dead flat leading-zero days so the chart fills 100% of the canvas
   const rawDaily = d.daily || [];
   const firstActiveIdx = rawDaily.findIndex(
     (pt) => (pt.subagents || 0) > 0 || (pt.threads || 0) > 0 || (pt.sessions || 0) > 0
@@ -484,7 +477,7 @@ function renderSessions(res) {
   let trimmedNote = "";
   if (firstActiveIdx > 1) {
     chartData = rawDaily.slice(firstActiveIdx - 1);
-    trimmedNote = ` · active since ${shortDate(rawDaily[firstActiveIdx].date)}`;
+    trimmedNote = ` · since ${shortDate(rawDaily[firstActiveIdx].date)}`;
   }
 
   meta.textContent = `${windowLabel()} · +${s.todaySubagents} today${trimmedNote}`;
@@ -498,14 +491,14 @@ function renderSessions(res) {
   if (state.sessionsMode === "bars") {
     renderStackedBarChart(chart, {
       data: chartData,
-      height: 235,
+      height: 230,
       series: orchSeries,
       formatY: (v) => String(Math.round(v)),
     });
   } else {
     renderAreaLineChart(chart, {
       data: chartData,
-      height: 235,
+      height: 230,
       series: orchSeries,
       formatY: (v) => String(Math.round(v)),
     });
@@ -520,13 +513,14 @@ function renderSessions(res) {
     .map(([k, v]) => `<span><span class="swatch" style="background:${COLORS[k] || COLORS.other};margin-right:5px"></span>${esc(k)} <strong>${Math.round((v / total) * 100)}%</strong></span>`)
     .join("");
 
-  shareWrap.innerHTML = `<span class="section-micro">Thread share by provider</span><div class="share-bar">${segs}</div><div class="share-labels">${lbls}</div>`;
+  shareWrap.innerHTML = `<span class="section-micro">Thread share by provider (${windowLabel()})</span><div class="share-bar">${segs}</div><div class="share-labels">${lbls}</div>`;
 }
 
 // 5. Spend & Tokens (ccusage) + Top Models + Breakdown
 function renderCcusage(res) {
   const chart = document.getElementById("ccusage-chart");
   const meta = document.getElementById("ccusage-meta");
+  const modelsMeta = document.getElementById("models-meta");
   const note = document.getElementById("ccusage-note");
   const modelsEl = document.getElementById("top-models-list");
 
@@ -538,12 +532,14 @@ function renderCcusage(res) {
   const d = res.data;
   const t = d.totals;
   const win = d.windowTotal || t.all;
+  const dataDays = (d.daily || []).length;
 
   document.getElementById("hero-cc-val").textContent = fmtUsd(win.cost);
   document.getElementById("hero-cc-chip").textContent = fmtTokens(win.tokens);
-  document.getElementById("hero-cc-sub").textContent = `${fmtUsd(t.today.cost)} today · ${fmtTokens(t.today.tokens)} tokens`;
+  document.getElementById("hero-cc-sub").textContent = `${fmtUsd(t.today.cost)} today · ${dataDays}d logged`;
 
   meta.textContent = `ccusage · ${windowLabel()}`;
+  if (modelsMeta) modelsMeta.textContent = `${windowLabel()} · spend & tokens`;
   note.textContent = d.note || "";
 
   const order = d.providerOrder || [];
@@ -564,11 +560,10 @@ function renderCcusage(res) {
   renderStackedBarChart(chart, {
     data: flat,
     series,
-    height: 230,
+    height: 225,
     formatY: state.ccusageMode === "tokens" ? fmtTokens : fmtUsd,
   });
 
-  // Always-visible Top Models bento card
   const models = (d.topModels || []).filter((m) => m.cost > 0 || m.tokens > 0).slice(0, 7);
   if (!models.length) {
     modelsEl.innerHTML = `<div class="muted-note">No model breakdown available.</div>`;
@@ -581,7 +576,7 @@ function renderCcusage(res) {
         return `
           <div class="model-item">
             <div class="model-top">
-              <span class="model-name" title="${esc(m.model)} (${esc(m.agent)})"><span class="swatch" style="background:${color};margin-right:7px"></span>${esc(m.model)}</span>
+              <span class="model-name" title="${esc(m.model)} (${esc(m.agent)})"><span class="swatch" style="background:${color};margin-right:6px"></span>${esc(m.model)}</span>
               <span class="model-val"><strong>${m.cost > 0 ? fmtUsd(m.cost) : "unpriced"}</strong> · ${fmtTokens(m.tokens)}</span>
             </div>
             <div class="model-track"><span style="width:${pct}%;background:${color}"></span></div>
@@ -632,7 +627,7 @@ function renderEfficiencyHero() {
   document.getElementById("hero-eff-val").textContent = eff.avg != null ? fmtUsd(eff.avg) : "—";
   document.getElementById("hero-eff-chip").textContent = `${eff.days}d overlap`;
   document.getElementById("hero-eff-sub").textContent =
-    eff.latest != null ? `${fmtUsd(eff.latest)} latest day · ${eff.totalMerged} merged` : `${eff.totalMerged} merged PRs`;
+    eff.latest != null ? `${fmtUsd(eff.latest)} latest · ${eff.totalMerged} merged` : `${eff.totalMerged} merged PRs`;
 }
 
 function renderSidePanel() {
@@ -647,7 +642,7 @@ function renderSidePanel() {
       .map((p) => {
         const wp = winByProv[p.provider] || { cost: 0, tokens: 0 };
         return `<tr>
-          <td><span class="swatch" style="background:${COLORS[p.provider] || COLORS.other};margin-right:7px"></span>${esc(p.provider)}</td>
+          <td><span class="swatch" style="background:${COLORS[p.provider] || COLORS.other};margin-right:6px"></span>${esc(p.provider)}</td>
           <td>${fmtUsd(p.today.cost)}<span class="sub-num">${fmtTokens(p.today.tokens)}</span></td>
           <td>${fmtUsd(wp.cost)}<span class="sub-num">${fmtTokens(wp.tokens)}</span></td>
         </tr>`;
@@ -728,29 +723,42 @@ async function loadAll(force = false) {
   btn.classList.remove("spinning");
 }
 
+// Re-render full-width charts on viewport resize so they always fit edge-to-edge
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (state.data.prs) renderPrs(state.data.prs);
+    if (state.data.sessions) renderSessions(state.data.sessions);
+    if (state.data.ccusage) renderCcusage(state.data.ccusage);
+  }, 120);
+});
+
 // Controls
 document.getElementById("refresh-all").addEventListener("click", () => loadAll(true));
 
 document.querySelectorAll("[data-refresh]").forEach((btn) => {
   btn.addEventListener("click", async () => {
     const t = btn.dataset.refresh;
-    const orig = btn.textContent;
     btn.disabled = true;
-    btn.textContent = "…";
+    btn.classList.add("spinning");
     await loadEndpoint(t, true);
+    btn.classList.remove("spinning");
     btn.disabled = false;
-    btn.textContent = orig;
   });
 });
 
-document.getElementById("window-selector").addEventListener("click", (e) => {
+document.getElementById("window-selector").addEventListener("click", async (e) => {
   const btn = e.target.closest("button[data-days]");
   if (!btn) return;
   state.days = btn.dataset.days;
   document.querySelectorAll("#window-selector button").forEach((b) => b.classList.toggle("active", b === btn));
-  loadEndpoint("prs", false);
-  loadEndpoint("sessions", false);
-  loadEndpoint("ccusage", false);
+  await Promise.all([
+    loadEndpoint("prs", false),
+    loadEndpoint("sessions", false),
+    loadEndpoint("ccusage", false),
+  ]);
+  renderEfficiencyHero();
 });
 
 document.getElementById("pr-mode-selector").addEventListener("click", (e) => {

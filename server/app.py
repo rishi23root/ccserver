@@ -149,8 +149,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     daily = [r for r in all_daily if r["date"] >= cutoff]
                 else:
                     daily = all_daily
-                # Compute per-provider window totals for the selected timeframe
+                # Compute per-provider and per-model window totals for the selected timeframe
                 win_by_prov: dict[str, dict[str, Any]] = {}
+                win_models: dict[str, dict[str, Any]] = {}
                 win_tokens = 0
                 win_cost = 0.0
                 for row in daily:
@@ -160,6 +161,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         cur = win_by_prov.setdefault(prov, {"tokens": 0, "cost": 0.0})
                         cur["tokens"] += int(vals.get("tokens") or 0)
                         cur["cost"] += float(vals.get("cost") or 0.0)
+                        for mname, mvals in (vals.get("models") or {}).items():
+                            mc = win_models.setdefault(mname, {"tokens": 0, "cost": 0.0, "agentCost": {}})
+                            mtoks = int(mvals.get("tokens") or 0)
+                            mcost = float(mvals.get("cost") or 0.0)
+                            mc["tokens"] += mtoks
+                            mc["cost"] += mcost
+                            mc["agentCost"][prov] = mc["agentCost"].get(prov, 0.0) + (mcost if mcost > 0 else mtoks * 1e-9)
                 for cur in win_by_prov.values():
                     cur["cost"] = round(cur["cost"], 2)
                 sliced = dict(res["data"])
@@ -167,6 +175,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 sliced["windowDays"] = days
                 sliced["windowByProvider"] = win_by_prov
                 sliced["windowTotal"] = {"tokens": win_tokens, "cost": round(win_cost, 2)}
+                if win_models:
+                    sliced["topModels"] = sorted(
+                        [
+                            {
+                                "model": m,
+                                "agent": max(v["agentCost"].items(), key=lambda kv: kv[1])[0] if v["agentCost"] else "unknown",
+                                "tokens": v["tokens"],
+                                "cost": round(v["cost"], 2),
+                            }
+                            for m, v in win_models.items()
+                        ],
+                        key=lambda x: (x["cost"], x["tokens"]),
+                        reverse=True,
+                    )[:8]
                 res = dict(res, data=sliced)
             self._send_json(res)
             return

@@ -131,6 +131,10 @@ def collect_ccusage() -> dict[str, Any]:
                 model_stats[mname]["tokens"] += mtoks
                 model_stats[mname]["cost"] += mcost
                 model_stats[mname]["agentCost"][name] += mcost if mcost > 0 else mtoks * 1e-9
+                day_models = day_agents[name].setdefault("models", {})
+                dm = day_models.setdefault(mname, {"tokens": 0, "cost": 0.0})
+                dm["tokens"] += mtoks
+                dm["cost"] = round(dm["cost"] + mcost, 4)
 
         daily_series.append(
             {

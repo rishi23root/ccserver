@@ -20,7 +20,7 @@
       </div>
 
       <div class="controls">
-        <div class="window-wrap" title="Applies to PR Growth, Orchestration, Spend & Efficiency">
+        <div class="window-wrap" title="Applies to KPIs, PR Growth, Orchestration, Spend & Top Models">
           <span class="window-lbl">Window</span>
           <div class="segmented" role="group" aria-label="Timeframe" id="window-selector">
             <button type="button" data-days="7">7d</button>
@@ -37,12 +37,12 @@
           <span id="last-updated">pulling…</span>
         </div>
 
-        <button type="button" class="btn-refresh" id="refresh-all" title="Pull fresh data now">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        <button type="button" class="btn-refresh" id="refresh-all" title="Pull fresh data now (r)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           <span>Refresh</span>
         </button>
 
-        <button type="button" class="btn-icon" id="theme-toggle" title="Toggle light/dark theme" aria-label="Toggle theme">
+        <button type="button" class="btn-icon" id="theme-toggle" title="Toggle light/dark theme (t)" aria-label="Toggle theme">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
       </div>
@@ -53,77 +53,87 @@
 
     <!-- 12-Column Bento Grid -->
     <main class="bento">
-      <!-- ROW 1: 4 Big Hero KPIs (compact, bold, balanced) -->
-      <article class="card hero-card span-3">
-        <div class="hero-top">
-          <span class="hero-label">PRs Merged</span>
-          <span class="hero-chip" id="hero-pr-chip">—</span>
-        </div>
-        <div class="hero-value" id="hero-pr-val">—</div>
-        <div class="hero-sub" id="hero-pr-sub">Loading PRs…</div>
-      </article>
+      <!-- TOP LEFT (7 cols): Compact 4 Hero KPIs + Machine & Services right below -->
+      <div class="top-left span-7">
+        <div class="hero-row">
+          <article class="card hero-card">
+            <div class="hero-top">
+              <span class="hero-label">PRs Merged</span>
+              <span class="hero-chip" id="hero-pr-chip">—</span>
+            </div>
+            <div class="hero-value" id="hero-pr-val">—</div>
+            <div class="hero-sub" id="hero-pr-sub">Loading PRs…</div>
+          </article>
 
-      <article class="card hero-card span-3">
-        <div class="hero-top">
-          <span class="hero-label">Sub-agents</span>
-          <span class="hero-chip" id="hero-ses-chip">—</span>
-        </div>
-        <div class="hero-value" id="hero-ses-val">—</div>
-        <div class="hero-sub" id="hero-ses-sub">Loading T3…</div>
-      </article>
+          <article class="card hero-card">
+            <div class="hero-top">
+              <span class="hero-label">Sub-agents</span>
+              <span class="hero-chip" id="hero-ses-chip">—</span>
+            </div>
+            <div class="hero-value" id="hero-ses-val">—</div>
+            <div class="hero-sub" id="hero-ses-sub">Loading T3…</div>
+          </article>
 
-      <article class="card hero-card span-3">
-        <div class="hero-top">
-          <span class="hero-label">API-Eq Spend</span>
-          <span class="hero-chip" id="hero-cc-chip">—</span>
-        </div>
-        <div class="hero-value" id="hero-cc-val">—</div>
-        <div class="hero-sub" id="hero-cc-sub">Loading ccusage…</div>
-      </article>
+          <article class="card hero-card">
+            <div class="hero-top">
+              <span class="hero-label">API-Eq Spend</span>
+              <span class="hero-chip" id="hero-cc-chip">—</span>
+            </div>
+            <div class="hero-value" id="hero-cc-val">—</div>
+            <div class="hero-sub" id="hero-cc-sub">Loading ccusage…</div>
+          </article>
 
-      <article class="card hero-card span-3">
-        <div class="hero-top">
-          <span class="hero-label">Cost / Merged PR</span>
-          <span class="hero-chip" id="hero-eff-chip">—</span>
+          <article class="card hero-card">
+            <div class="hero-top">
+              <span class="hero-label">Cost / Merged PR</span>
+              <span class="hero-chip" id="hero-eff-chip">—</span>
+            </div>
+            <div class="hero-value" id="hero-eff-val">—</div>
+            <div class="hero-sub" id="hero-eff-sub">Correlating…</div>
+          </article>
         </div>
-        <div class="hero-value" id="hero-eff-val">—</div>
-        <div class="hero-sub" id="hero-eff-sub">Correlating…</div>
-      </article>
 
-      <!-- ROW 2: Individual Provider Limit Cards (4 equal cards) -->
-      <div class="section-bar span-12">
-        <div class="section-bar-left">
-          <span class="section-bar-title">Provider Limits</span>
-          <span class="section-bar-hint">remaining quota · vertical tick = expected pace</span>
-        </div>
-        <button type="button" class="btn-subtle" data-refresh="limits">Refresh Limits</button>
+        <section class="card" id="panel-system">
+          <div class="card-head compact">
+            <div class="card-title-row">
+              <h2>Machine &amp; Services</h2>
+              <span class="card-hint" id="system-meta">live host</span>
+            </div>
+            <button type="button" class="btn-refresh sm" data-refresh="system" title="Refresh host metrics">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              <span>Refresh</span>
+            </button>
+          </div>
+          <div class="sys-grid" id="system-body">
+            <div class="skeleton h-20"></div>
+            <div class="skeleton h-20"></div>
+            <div class="skeleton h-20"></div>
+            <div class="skeleton h-20"></div>
+          </div>
+        </section>
       </div>
 
-      <section class="providers-grid span-12" id="limits-body">
-        <div class="card"><div class="skeleton h-40"></div></div>
-        <div class="card"><div class="skeleton h-40"></div></div>
-        <div class="card"><div class="skeleton h-40"></div></div>
-        <div class="card"><div class="skeleton h-40"></div></div>
-      </section>
-
-      <!-- ROW 3: Machine & Services (full-width 4-tile strip, front & center) -->
-      <section class="card span-12" id="panel-system">
+      <!-- TOP RIGHT (5 cols): Provider Limits (2x2 individual provider cards) -->
+      <section class="card span-5" id="panel-limits">
         <div class="card-head compact">
           <div class="card-title-row">
-            <h2>Machine &amp; Services</h2>
-            <span class="card-hint" id="system-meta">live host</span>
+            <h2>Provider Limits</h2>
+            <span class="card-hint">left · pace tick</span>
           </div>
-          <button type="button" class="btn-subtle" data-refresh="system">Refresh</button>
+          <button type="button" class="btn-refresh sm" data-refresh="limits" title="Refresh provider limits">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span>Refresh</span>
+          </button>
         </div>
-        <div class="sys-grid" id="system-body">
-          <div class="skeleton h-20"></div>
-          <div class="skeleton h-20"></div>
-          <div class="skeleton h-20"></div>
-          <div class="skeleton h-20"></div>
+        <div class="providers-grid" id="limits-body">
+          <div class="skeleton h-32"></div>
+          <div class="skeleton h-32"></div>
+          <div class="skeleton h-32"></div>
+          <div class="skeleton h-32"></div>
         </div>
       </section>
 
-      <!-- ROW 4: PR Growth (6 cols) + Orchestration (6 cols) -->
+      <!-- ROW 2: PR Growth (6 cols) + Orchestration (6 cols) — full-width edge-to-edge charts -->
       <section class="card span-6" id="panel-prs">
         <div class="card-head">
           <div class="card-title-row">
@@ -135,7 +145,10 @@
               <button type="button" data-mode="cumulative" class="active">Cumulative</button>
               <button type="button" data-mode="daily">Daily</button>
             </div>
-            <button type="button" class="btn-subtle" data-refresh="prs">Refresh</button>
+            <button type="button" class="btn-refresh sm" data-refresh="prs" title="Refresh PRs">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              <span>Refresh</span>
+            </button>
           </div>
         </div>
         <div class="chart-stage" id="prs-chart">
@@ -152,10 +165,13 @@
           </div>
           <div class="head-right">
             <div class="segmented xs" id="sessions-mode-selector">
-              <button type="button" data-mode="bars" class="active">Daily Bars</button>
-              <button type="button" data-mode="lines">Trend</button>
+              <button type="button" data-mode="lines" class="active">Trend</button>
+              <button type="button" data-mode="bars">Daily Bars</button>
             </div>
-            <button type="button" class="btn-subtle" data-refresh="sessions">Refresh</button>
+            <button type="button" class="btn-refresh sm" data-refresh="sessions" title="Refresh orchestration">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              <span>Refresh</span>
+            </button>
           </div>
         </div>
         <div class="orch-kpis" id="sessions-kpis"></div>
@@ -165,7 +181,7 @@
         <div class="share-bar-wrap" id="sessions-providers"></div>
       </section>
 
-      <!-- ROW 5: Spend & Tokens (5 cols) + Top Models (4 cols) + Breakdown (3 cols) -->
+      <!-- ROW 3: Spend & Tokens (5 cols) + Top Models (4 cols) + Breakdown (3 cols) -->
       <section class="card span-5" id="panel-ccusage">
         <div class="card-head">
           <div class="card-title-row">
@@ -177,7 +193,10 @@
               <button type="button" data-mode="cost" class="active">Cost</button>
               <button type="button" data-mode="tokens">Tokens</button>
             </div>
-            <button type="button" class="btn-subtle" data-refresh="ccusage">Refresh</button>
+            <button type="button" class="btn-refresh sm" data-refresh="ccusage" title="Refresh ccusage">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              <span>Refresh</span>
+            </button>
           </div>
         </div>
         <div class="chart-stage" id="ccusage-chart">
@@ -190,7 +209,7 @@
         <div class="card-head">
           <div class="card-title-row">
             <h2>Top Models</h2>
-            <span class="card-hint">by spend &amp; tokens</span>
+            <span class="card-hint" id="models-meta">by spend &amp; tokens</span>
           </div>
         </div>
         <div class="models-list" id="top-models-list">
