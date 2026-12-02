@@ -152,6 +152,7 @@ function renderRisks() {
   const risks = [
     ...(state.data.system?.data?.risks || []).map((r) => ({ ...r, target: r.target || "system" })),
     ...(state.data.limits?.data?.risks || []),
+    ...(state.data.sessions?.data?.risks || []),
     ...(state.data.prs?.data?.risks || []),
   ];
   dot.classList.toggle("warn", risks.length > 0);
@@ -185,6 +186,8 @@ function renderRisks() {
       } else if (target.startsWith("limits:")) {
         const prov = target.split(":")[1];
         highlightElement(document.getElementById(`quota-${prov}`) || document.getElementById("panel-limits"), level, btn);
+      } else if (target === "sessions") {
+        highlightElement(document.getElementById("panel-sessions"), level, btn);
       } else {
         highlightElement(document.getElementById("panel-system"), level, btn);
       }
@@ -192,7 +195,7 @@ function renderRisks() {
   });
 }
 
-// 1. Machine & Services (uptime in topbar + 3-tile strip under Provider Limits)
+// 1. Machine & Services (uptime in topbar + compact 3-row stack to the left of Provider Limits)
 function renderSystem(res) {
   const body = document.getElementById("system-body");
   const meta = document.getElementById("system-meta");
@@ -207,7 +210,7 @@ function renderSystem(res) {
     uptimeEl.innerHTML = `up <strong>${esc(d.uptimeHuman)}</strong> · load ${d.load.m1}`;
     uptimeEl.title = `${d.hostname} · 1m ${d.load.m1} · 5m ${d.load.m5} · 15m ${d.load.m15}`;
   }
-  meta.textContent = `${d.hostname} · ${d.cpuCores}c · ${d.tailscale?.ipv4 || "local"}`;
+  meta.textContent = `${d.hostname} · ${d.cpuCores}c`;
 
   const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "";
   const nvme = (d.disks || []).find((x) => x.mount === "/");
@@ -223,24 +226,28 @@ function renderSystem(res) {
     .join("");
 
   body.innerHTML = `
-    <div class="sys-cell">
-      <div class="sys-top"><span>RAM</span><span>${d.memory.usedPct}%</span></div>
-      <div class="sys-val">${fmtBytes(d.memory.usedBytes)}</div>
-      <div class="sys-sub">of ${fmtBytes(d.memory.totalBytes)} (${fmtBytes(d.memory.availableBytes)} free)</div>
+    <div class="sys-row">
+      <div class="sys-row-top">
+        <span class="sys-row-lbl">RAM</span>
+        <span class="sys-row-val">${fmtBytes(d.memory.usedBytes)} <span class="sys-row-meta">/ ${fmtBytes(d.memory.totalBytes)} (${d.memory.usedPct}%)</span></span>
+      </div>
       <div class="sys-bar"><span class="${memCls}" style="width:${d.memory.usedPct}%"></span></div>
     </div>
 
-    <div class="sys-cell">
-      <div class="sys-top"><span>NVMe</span><span>${diskPrimary ? `${diskPrimary.usedPct}%` : "—"}</span></div>
-      <div class="sys-val">${diskPrimary ? `${fmtBytes(diskPrimary.freeBytes)} free` : "—"}</div>
-      <div class="sys-sub">${proj ? `projects ${proj.usedPct}% (${fmtBytes(proj.freeBytes)} free)` : "root"}</div>
+    <div class="sys-row">
+      <div class="sys-row-top">
+        <span class="sys-row-lbl">NVMe</span>
+        <span class="sys-row-val">${diskPrimary ? `${fmtBytes(diskPrimary.freeBytes)} free` : "—"} <span class="sys-row-meta">${proj ? `· proj ${proj.usedPct}%` : ""}</span></span>
+      </div>
       ${diskPrimary ? `<div class="sys-bar"><span class="${diskCls}" style="width:${diskPrimary.usedPct}%"></span></div>` : ""}
     </div>
 
-    <div class="sys-cell">
-      <div class="sys-top"><span>Services</span><span>systemd</span></div>
+    <div class="sys-row">
+      <div class="sys-row-top">
+        <span class="sys-row-lbl">Services</span>
+        <span class="sys-row-meta">5m ${d.load.m5} · 15m ${d.load.m15}</span>
+      </div>
       <div class="svc-inline">${svcsHtml}</div>
-      <div class="sys-sub">5m ${d.load.m5} · 15m ${d.load.m15}</div>
     </div>
   `;
 }
@@ -430,7 +437,15 @@ function renderPrs(res) {
   });
 }
 
-// 4. Orchestration + Hero Card #2 (Trend default, trimmed leading zeros)
+function fmtDur(secs) {
+  if (!secs || secs <= 0) return "—";
+  if (secs < 60) return `${Math.round(secs)}s`;
+  const m = Math.floor(secs / 60);
+  const s = Math.round(secs % 60);
+  return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+// 4. Orchestration + Hero Card #2 (Trend | Bars | Providers Scorecard | Projects)
 function renderSessions(res) {
   const chart = document.getElementById("sessions-chart");
   const kpisWrap = document.getElementById("sessions-kpis");
@@ -448,18 +463,19 @@ function renderSessions(res) {
   const threads = isAll ? s.totalThreads : s.windowThreads;
   const sessions = isAll ? s.totalSessions : s.windowSessions;
   const subagents = isAll ? s.totalSubagents : s.windowSubagents;
+  const runs = isAll ? s.totalRuns : s.windowRuns;
 
   document.getElementById("hero-ses-val").textContent = subagents.toLocaleString();
   const sesChip = document.getElementById("hero-ses-chip");
   sesChip.textContent = `${s.orchestrationLeverage}× lev`;
   sesChip.className = "hero-chip accent";
-  document.getElementById("hero-ses-sub").textContent = `${threads.toLocaleString()} threads · ${sessions.toLocaleString()} ses · ${s.activeRuns} active`;
+  document.getElementById("hero-ses-sub").textContent = `${threads.toLocaleString()} threads · ${s.runSuccessPct ?? 100}% ok · ${s.activeRuns} active`;
 
   kpisWrap.innerHTML = `
+    <div class="orch-kpi"><span class="orch-kpi-lbl">Runs (${s.runSuccessPct ?? 100}% ok)</span><span class="orch-kpi-val">${runs.toLocaleString()}</span></div>
+    <div class="orch-kpi"><span class="orch-kpi-lbl">Avg Run</span><span class="orch-kpi-val">${fmtDur(s.avgRunSec)}</span></div>
     <div class="orch-kpi"><span class="orch-kpi-lbl">Sub-agents</span><span class="orch-kpi-val">${subagents.toLocaleString()}</span></div>
-    <div class="orch-kpi"><span class="orch-kpi-lbl">Threads</span><span class="orch-kpi-val">${threads.toLocaleString()}</span></div>
-    <div class="orch-kpi"><span class="orch-kpi-lbl">Sessions</span><span class="orch-kpi-val">${sessions.toLocaleString()}</span></div>
-    <div class="orch-kpi"><span class="orch-kpi-lbl">Active Runs</span><span class="orch-kpi-val">${s.activeRuns}</span></div>
+    <div class="orch-kpi"><span class="orch-kpi-lbl">Active / Warm</span><span class="orch-kpi-val">${s.activeRuns} / ${s.warmSessions ?? 0}</span></div>
   `;
 
   // Trim dead flat leading-zero days so the chart fills 100% of the canvas
@@ -482,7 +498,51 @@ function renderSessions(res) {
     { key: "sessions", label: "Sessions", color: COLORS.cursor, area: false },
   ];
 
-  if (state.sessionsMode === "bars") {
+  if (state.sessionsMode === "providers") {
+    const sc = d.providerScorecard || [];
+    if (!sc.length) {
+      chart.innerHTML = `<div class="muted-note">No sub-agent data in this window.</div>`;
+    } else {
+      chart.innerHTML = `
+        <table class="clean-table">
+          <thead><tr><th>Provider</th><th>Sub-agents</th><th>Success</th><th>Avg Time</th><th>Deleg / Native</th></tr></thead>
+          <tbody>
+            ${sc
+              .map((r) => {
+                const okCls = r.successPct < 70 ? "bad" : r.successPct < 90 ? "warn" : "ok";
+                return `<tr>
+                  <td><span class="swatch" style="background:${COLORS[r.provider] || COLORS.other};margin-right:6px"></span>${esc(r.provider)}</td>
+                  <td><strong>${r.total}</strong>${r.failed ? ` <span class="sub-num">${r.failed} failed</span>` : ""}</td>
+                  <td><span class="tag ${okCls}">${r.successPct}%</span></td>
+                  <td>${fmtDur(r.avgSec)}</td>
+                  <td>${r.appOwned} / ${r.native}</td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>`;
+    }
+  } else if (state.sessionsMode === "projects") {
+    const projs = d.topProjects || [];
+    if (!projs.length) {
+      chart.innerHTML = `<div class="muted-note">No project activity in this window.</div>`;
+    } else {
+      const maxRuns = Math.max(...projs.map((p) => p.runs), 1);
+      chart.innerHTML = `<div class="models-list">${projs
+        .map((p) => {
+          const pct = Math.max(4, Math.round((p.runs / maxRuns) * 100));
+          return `
+            <div class="model-item">
+              <div class="model-top">
+                <span class="model-name">${esc(p.project)}</span>
+                <span class="model-val"><strong>${p.runs} runs</strong> · ${p.subagents} sub · ${p.threads} thr</span>
+              </div>
+              <div class="model-track"><span style="width:${pct}%;background:var(--c-antigravity)"></span></div>
+            </div>`;
+        })
+        .join("")}</div>`;
+    }
+  } else if (state.sessionsMode === "bars") {
     renderStackedBarChart(chart, {
       data: chartData,
       height: 230,

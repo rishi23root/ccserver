@@ -50,8 +50,8 @@
 
     <!-- 12-Column Bento Grid -->
     <main class="bento">
-      <!-- TOP LEFT (4 cols): 2x2 Hero KPIs -->
-      <div class="hero-grid span-4">
+      <!-- ROW 1: Compact 4-KPI Strip (all 4 visible at once, zero vertical bloat) -->
+      <section class="hero-strip span-12">
         <article class="card hero-card">
           <div class="hero-top">
             <span class="hero-label">PRs Merged</span>
@@ -87,49 +87,73 @@
           <div class="hero-value" id="hero-eff-val">—</div>
           <div class="hero-sub" id="hero-eff-sub">Correlating…</div>
         </article>
-      </div>
+      </section>
 
-      <!-- TOP RIGHT (8 cols): Provider Limits (1 single row) + Machine & Services directly under -->
-      <div class="top-right span-8">
-        <section class="card" id="panel-limits">
-          <div class="card-head compact">
-            <div class="card-title-row">
-              <h2>Provider Limits</h2>
-              <span class="card-hint">left · pace tick</span>
+      <!-- ROW 2: Machine & Services (left, 4 cols) + Provider Limits in ONE row (right, 8 cols) -->
+      <section class="card span-4" id="panel-system">
+        <div class="card-head compact">
+          <div class="card-title-row">
+            <h2>Machine &amp; Services</h2>
+            <span class="card-hint" id="system-meta">live host</span>
+          </div>
+          <button type="button" class="btn-refresh sm" data-refresh="system" title="Refresh host metrics">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span>Refresh</span>
+          </button>
+        </div>
+        <div class="sys-stack" id="system-body">
+          <div class="skeleton h-14"></div>
+          <div class="skeleton h-14"></div>
+          <div class="skeleton h-14"></div>
+        </div>
+      </section>
+
+      <section class="card span-8" id="panel-limits">
+        <div class="card-head compact">
+          <div class="card-title-row">
+            <h2>Provider Limits</h2>
+            <span class="card-hint">remaining · pace tick</span>
+          </div>
+          <button type="button" class="btn-refresh sm" data-refresh="limits" title="Refresh provider limits">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span>Refresh</span>
+          </button>
+        </div>
+        <div class="providers-grid" id="limits-body">
+          <div class="skeleton h-32"></div>
+          <div class="skeleton h-32"></div>
+          <div class="skeleton h-32"></div>
+          <div class="skeleton h-32"></div>
+        </div>
+      </section>
+
+      <!-- ROW 3: Orchestration (left, 6 cols) + PR Growth (right, 6 cols) -->
+      <section class="card span-6" id="panel-sessions">
+        <div class="card-head">
+          <div class="card-title-row">
+            <h2>Orchestration</h2>
+            <span class="card-hint" id="sessions-meta">—</span>
+          </div>
+          <div class="head-right">
+            <div class="segmented xs" id="sessions-mode-selector">
+              <button type="button" data-mode="lines" class="active">Trend</button>
+              <button type="button" data-mode="bars">Bars</button>
+              <button type="button" data-mode="providers">Providers</button>
+              <button type="button" data-mode="projects">Projects</button>
             </div>
-            <button type="button" class="btn-refresh sm" data-refresh="limits" title="Refresh provider limits">
+            <button type="button" class="btn-refresh sm" data-refresh="sessions" title="Refresh orchestration">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
               <span>Refresh</span>
             </button>
           </div>
-          <div class="providers-grid" id="limits-body">
-            <div class="skeleton h-32"></div>
-            <div class="skeleton h-32"></div>
-            <div class="skeleton h-32"></div>
-            <div class="skeleton h-32"></div>
-          </div>
-        </section>
+        </div>
+        <div class="orch-kpis" id="sessions-kpis"></div>
+        <div class="chart-stage" id="sessions-chart">
+          <div class="skeleton h-56"></div>
+        </div>
+        <div class="share-bar-wrap" id="sessions-providers"></div>
+      </section>
 
-        <section class="card" id="panel-system">
-          <div class="card-head compact">
-            <div class="card-title-row">
-              <h2>Machine &amp; Services</h2>
-              <span class="card-hint" id="system-meta">live host</span>
-            </div>
-            <button type="button" class="btn-refresh sm" data-refresh="system" title="Refresh host metrics">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-              <span>Refresh</span>
-            </button>
-          </div>
-          <div class="sys-grid" id="system-body">
-            <div class="skeleton h-20"></div>
-            <div class="skeleton h-20"></div>
-            <div class="skeleton h-20"></div>
-          </div>
-        </section>
-      </div>
-
-      <!-- ROW 2: PR Growth (6 cols) + Orchestration (6 cols) — full-width edge-to-edge charts -->
       <section class="card span-6" id="panel-prs">
         <div class="card-head">
           <div class="card-title-row">
@@ -153,31 +177,7 @@
         <div class="open-prs" id="prs-open-list"></div>
       </section>
 
-      <section class="card span-6" id="panel-sessions">
-        <div class="card-head">
-          <div class="card-title-row">
-            <h2>Orchestration</h2>
-            <span class="card-hint" id="sessions-meta">—</span>
-          </div>
-          <div class="head-right">
-            <div class="segmented xs" id="sessions-mode-selector">
-              <button type="button" data-mode="lines" class="active">Trend</button>
-              <button type="button" data-mode="bars">Daily Bars</button>
-            </div>
-            <button type="button" class="btn-refresh sm" data-refresh="sessions" title="Refresh orchestration">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-              <span>Refresh</span>
-            </button>
-          </div>
-        </div>
-        <div class="orch-kpis" id="sessions-kpis"></div>
-        <div class="chart-stage" id="sessions-chart">
-          <div class="skeleton h-56"></div>
-        </div>
-        <div class="share-bar-wrap" id="sessions-providers"></div>
-      </section>
-
-      <!-- ROW 3: Spend & Tokens (5 cols) + Top Models (4 cols) + Breakdown (3 cols) -->
+      <!-- ROW 4: Spend & Tokens (5 cols) + Top Models (4 cols) + Breakdown (3 cols) -->
       <section class="card span-5" id="panel-ccusage">
         <div class="card-head">
           <div class="card-title-row">

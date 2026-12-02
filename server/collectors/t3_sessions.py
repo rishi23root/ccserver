@@ -31,11 +31,20 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA busy_timeout = 2000")
+        conn.execute("PRAGMA query_only = ON")
 
         now_ist = datetime.now(IST)
         today_str = now_ist.strftime("%Y-%m-%d")
         d7_str = (now_ist - timedelta(days=6)).strftime("%Y-%m-%d")
         win_cutoff = (now_ist - timedelta(days=days - 1)).strftime("%Y-%m-%d") if days > 0 else None
+
+        # Project lookup map
+        project_names: dict[str, str] = {}
+        try:
+            for row in conn.execute("SELECT project_id, title FROM projection_projects WHERE deleted_at IS NULL"):
+                project_names[row["project_id"]] = row["title"] or row["project_id"]
+        except sqlite3.Error:
+            pass
 
         # Threads
         total_threads = 0
@@ -46,21 +55,29 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
         threads_by_provider: dict[str, int] = defaultdict(int)
         daily_threads: dict[str, int] = defaultdict(int)
         daily_top_threads: dict[str, int] = defaultdict(int)
+        thread_project: dict[str, str] = {}
+        project_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"threads": 0, "runs": 0, "subagents": 0})
 
         for row in conn.execute(
-            "SELECT thread_id, default_provider, created_at FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL"
+            "SELECT thread_id, project_id, default_provider, created_at FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL"
         ):
             tid = row["thread_id"] or ""
+            pid = row["project_id"] or ""
+            pname = project_names.get(pid, "Other") if pid else "Other"
+            thread_project[tid] = pname
             prov = row["default_provider"] or "unknown"
             day = _iso_to_ist_day(row["created_at"])
             total_threads += 1
-            if win_cutoff is None or (day and day >= win_cutoff):
-                threads_by_provider[prov] += 1
             is_sub = _is_subagent_thread(tid)
             if is_sub:
                 subagent_threads += 1
             else:
                 top_level_threads += 1
+            in_win = win_cutoff is None or (day is not None and day >= win_cutoff)
+            if in_win:
+                threads_by_provider[prov] += 1
+                if not is_sub:
+                    project_stats[pname]["threads"] += 1
             if day:
                 daily_threads[day] += 1
                 if not is_sub:
@@ -70,19 +87,24 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
                 if day >= d7_str:
                     d7_threads += 1
 
-        # Provider sessions (use updated_at for daily bucket since table has updated_at)
+        # Provider sessions (live/warm vs stopped)
         total_sessions = 0
         today_sessions = 0
         d7_sessions = 0
+        warm_sessions = 0
         sessions_by_provider: dict[str, int] = defaultdict(int)
         daily_sessions: dict[str, int] = defaultdict(int)
         for row in conn.execute(
-            "SELECT provider, updated_at FROM orchestration_v2_projection_provider_sessions"
+            "SELECT provider, status, updated_at FROM orchestration_v2_projection_provider_sessions"
         ):
             prov = row["provider"] or "unknown"
+            st = row["status"] or ""
             day = _iso_to_ist_day(row["updated_at"])
             total_sessions += 1
-            sessions_by_provider[prov] += 1
+            if st == "ready":
+                warm_sessions += 1
+            if win_cutoff is None or (day is not None and day >= win_cutoff):
+                sessions_by_provider[prov] += 1
             if day:
                 daily_sessions[day] += 1
                 if day == today_str:
@@ -90,14 +112,25 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
                 if day >= d7_str:
                     d7_sessions += 1
 
-        # Runs
+        # Runs (with duration & success rate)
         total_runs = 0
         today_runs = 0
         active_runs = 0
+        win_completed_runs = 0
+        win_terminal_runs = 0
+        win_dur_sum = 0.0
+        win_dur_cnt = 0
         runs_by_status: dict[str, int] = defaultdict(int)
         daily_runs: dict[str, int] = defaultdict(int)
+
         for row in conn.execute(
-            "SELECT status, requested_at FROM orchestration_v2_projection_runs"
+            """
+            SELECT thread_id, status, requested_at, completed_at,
+                   CASE WHEN completed_at IS NOT NULL AND requested_at IS NOT NULL
+                        THEN (julianday(completed_at) - julianday(requested_at)) * 86400.0
+                        ELSE NULL END AS dur_sec
+            FROM orchestration_v2_projection_runs
+            """
         ):
             st = row["status"] or "unknown"
             day = _iso_to_ist_day(row["requested_at"])
@@ -105,33 +138,96 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
             runs_by_status[st] += 1
             if st in ("running", "queued", "preparing", "starting", "waiting"):
                 active_runs += 1
+            in_win = win_cutoff is None or (day is not None and day >= win_cutoff)
+            if in_win:
+                pname = thread_project.get(row["thread_id"] or "", "Other")
+                project_stats[pname]["runs"] += 1
+                if st in ("completed", "failed", "interrupted", "cancelled", "rolled_back"):
+                    win_terminal_runs += 1
+                    if st == "completed":
+                        win_completed_runs += 1
+                dur = row["dur_sec"]
+                if st == "completed" and dur is not None and 0 <= dur <= 7200:
+                    win_dur_sum += float(dur)
+                    win_dur_cnt += 1
             if day:
                 daily_runs[day] += 1
                 if day == today_str:
                     today_runs += 1
 
-        # Sub-agents
+        # Sub-agents (provider scorecard: completed/failed/origin/avg duration)
         total_subagents = 0
         today_subagents = 0
         d7_subagents = 0
         subagents_by_provider: dict[str, int] = defaultdict(int)
         subagents_by_origin: dict[str, int] = defaultdict(int)
         daily_subagents: dict[str, int] = defaultdict(int)
+        scorecard: dict[str, dict[str, Any]] = defaultdict(
+            lambda: {
+                "total": 0,
+                "completed": 0,
+                "failed": 0,
+                "interrupted": 0,
+                "appOwned": 0,
+                "native": 0,
+                "durSum": 0.0,
+                "durCnt": 0,
+            }
+        )
+
         for row in conn.execute(
-            "SELECT provider, origin, started_at, updated_at FROM orchestration_v2_projection_subagents"
+            """
+            SELECT thread_id, provider, origin, status, started_at, updated_at,
+                   CASE WHEN completed_at IS NOT NULL AND started_at IS NOT NULL
+                        THEN (julianday(completed_at) - julianday(started_at)) * 86400.0
+                        ELSE NULL END AS dur_sec
+            FROM orchestration_v2_projection_subagents
+            """
         ):
             prov = row["provider"] or "unknown"
             origin = row["origin"] or "unknown"
+            st = row["status"] or "unknown"
             day = _iso_to_ist_day(row["started_at"] or row["updated_at"])
             total_subagents += 1
-            subagents_by_provider[prov] += 1
-            subagents_by_origin[origin] += 1
+            in_win = win_cutoff is None or (day is not None and day >= win_cutoff)
+            if in_win:
+                subagents_by_provider[prov] += 1
+                subagents_by_origin[origin] += 1
+                pname = thread_project.get(row["thread_id"] or "", "Other")
+                project_stats[pname]["subagents"] += 1
+                sc = scorecard[prov]
+                sc["total"] += 1
+                if st == "completed":
+                    sc["completed"] += 1
+                elif st == "failed":
+                    sc["failed"] += 1
+                elif st in ("interrupted", "cancelled"):
+                    sc["interrupted"] += 1
+                if origin == "app_owned":
+                    sc["appOwned"] += 1
+                elif origin == "provider_native":
+                    sc["native"] += 1
+                dur = row["dur_sec"]
+                if st == "completed" and dur is not None and 0 <= dur <= 7200:
+                    sc["durSum"] += float(dur)
+                    sc["durCnt"] += 1
             if day:
                 daily_subagents[day] += 1
                 if day == today_str:
                     today_subagents += 1
                 if day >= d7_str:
                     d7_subagents += 1
+
+        # Pending runtime requests (approvals / user input)
+        pending_approvals: list[dict[str, Any]] = []
+        try:
+            for row in conn.execute(
+                "SELECT kind, COUNT(*) AS cnt FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending' GROUP BY kind"
+            ):
+                pending_approvals.append({"kind": row["kind"], "count": int(row["cnt"])})
+        except sqlite3.Error:
+            pass
+        pending_total = sum(p["count"] for p in pending_approvals)
 
         # Build contiguous daily series
         all_days = set(daily_threads) | set(daily_sessions) | set(daily_subagents) | set(daily_runs)
@@ -167,6 +263,56 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
         win_subagents = sum(pt["subagents"] for pt in daily_series)
         win_runs = sum(pt["runs"] for pt in daily_series)
         win_leverage = round(win_subagents / win_top_threads, 2) if win_top_threads else leverage
+        run_success_pct = round((win_completed_runs / win_terminal_runs) * 100, 1) if win_terminal_runs else 100.0
+        avg_run_sec = round(win_dur_sum / win_dur_cnt, 1) if win_dur_cnt else 0.0
+
+        provider_scorecard = sorted(
+            [
+                {
+                    "provider": prov,
+                    "total": v["total"],
+                    "completed": v["completed"],
+                    "failed": v["failed"],
+                    "interrupted": v["interrupted"],
+                    "appOwned": v["appOwned"],
+                    "native": v["native"],
+                    "successPct": round((v["completed"] / (v["completed"] + v["failed"])) * 100, 1)
+                    if (v["completed"] + v["failed"]) > 0
+                    else 100.0,
+                    "avgSec": round(v["durSum"] / v["durCnt"], 1) if v["durCnt"] > 0 else 0.0,
+                }
+                for prov, v in scorecard.items()
+            ],
+            key=lambda x: x["total"],
+            reverse=True,
+        )
+
+        top_projects = sorted(
+            [
+                {
+                    "project": name,
+                    "threads": st["threads"],
+                    "runs": st["runs"],
+                    "subagents": st["subagents"],
+                }
+                for name, st in project_stats.items()
+                if (st["runs"] > 0 or st["subagents"] > 0) and name != "Other"
+            ],
+            key=lambda x: (x["runs"], x["subagents"]),
+            reverse=True,
+        )[:7]
+
+        risks: list[dict[str, Any]] = []
+        if pending_total > 0:
+            kinds = ", ".join(f"{p['count']} {p['kind']}" for p in pending_approvals)
+            risks.append(
+                {
+                    "source": "T3 Approvals",
+                    "level": "medium",
+                    "message": f"{pending_total} pending ({kinds})",
+                    "target": "sessions",
+                }
+            )
 
         return {
             "summary": {
@@ -180,6 +326,7 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
                 "todaySessions": today_sessions,
                 "d7Sessions": d7_sessions,
                 "windowSessions": win_sessions,
+                "warmSessions": warm_sessions,
                 "totalSubagents": total_subagents,
                 "todaySubagents": today_subagents,
                 "d7Subagents": d7_subagents,
@@ -188,6 +335,9 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
                 "todayRuns": today_runs,
                 "windowRuns": win_runs,
                 "activeRuns": active_runs,
+                "runSuccessPct": run_success_pct,
+                "avgRunSec": avg_run_sec,
+                "pendingApprovals": pending_total,
                 "orchestrationLeverage": win_leverage,
             },
             "byProvider": {
@@ -195,9 +345,12 @@ def collect_sessions(days: int = 30) -> dict[str, Any]:
                 "sessions": dict(sorted(sessions_by_provider.items(), key=lambda kv: kv[1], reverse=True)),
                 "subagents": dict(sorted(subagents_by_provider.items(), key=lambda kv: kv[1], reverse=True)),
             },
+            "providerScorecard": provider_scorecard,
+            "topProjects": top_projects,
             "subagentsByOrigin": dict(subagents_by_origin),
             "runsByStatus": dict(runs_by_status),
             "daily": daily_series,
+            "risks": risks,
         }
     finally:
         conn.close()
