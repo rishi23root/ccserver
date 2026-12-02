@@ -85,7 +85,7 @@ def _find_ccusage_bin() -> str:
     nvm_matches = sorted(glob.glob(str(HOME / ".nvm" / "versions" / "node" / "*" / "bin" / "ccusage")))
     if nvm_matches:
         return nvm_matches[-1]
-    raise RuntimeError("ccusage binary not found on PATH")
+    raise RuntimeError("ccusage binary not found on PATH; install it with: npm install -g ccusage")
 
 
 def collect_ccusage() -> dict[str, Any]:
