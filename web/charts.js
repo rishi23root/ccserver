@@ -56,6 +56,18 @@ function smoothPath(pts) {
   return d;
 }
 
+function smoothPathReverseSegments(pts) {
+  if (pts.length < 2) return "";
+  let d = "";
+  for (let i = pts.length - 1; i > 0; i--) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[i - 1];
+    const cx = ((x0 + x1) / 2).toFixed(1);
+    d += ` C${cx},${y0.toFixed(1)} ${cx},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+  }
+  return d;
+}
+
 function measureWidth(container) {
   const cw = container?.clientWidth || container?.getBoundingClientRect?.().width || 0;
   return Math.max(320, Math.round(cw || 680));
@@ -102,20 +114,36 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
     }
   });
 
-  let pathsSvg = "";
+  let fillsSvg = "";
+  let strokesSvg = "";
   const allSeriesPts = series.map((s) => data.map((pt, i) => [xAt(i), yAt(Number(pt[s.key] || 0))]));
 
   series.forEach((s, idx) => {
     const pts = allSeriesPts[idx];
     const lineD = smoothPath(pts);
-    if (s.area) {
+    if (s.area && pts.length >= 2) {
       const gid = `g${++gradCounter}`;
-      defsSvg += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${s.color}" stop-opacity="0.24"/><stop offset="100%" stop-color="${s.color}" stop-opacity="0.01"/></linearGradient>`;
+      defsSvg += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style="stop-color:${s.color};stop-opacity:${s.areaOpacity ?? 0.24}"/><stop offset="100%" style="stop-color:${s.color};stop-opacity:${s.areaBottomOpacity ?? 0.01}"/></linearGradient>`;
       const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${(pad.t + ih).toFixed(1)} L${pts[0][0].toFixed(1)},${(pad.t + ih).toFixed(1)} Z`;
-      pathsSvg += `<path d="${areaD}" fill="url(#${gid})" />`;
+      fillsSvg += `<path d="${areaD}" fill="url(#${gid})" />`;
+    } else if (s.bandTo && pts.length >= 2) {
+      const baseIdx = series.findIndex((other) => other.key === s.bandTo);
+      if (baseIdx !== -1) {
+        const basePts = allSeriesPts[baseIdx];
+        const gid = `g${++gradCounter}`;
+        defsSvg += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style="stop-color:${s.color};stop-opacity:${s.bandOpacity ?? 0.16}"/><stop offset="100%" style="stop-color:${s.color};stop-opacity:${s.bandBottomOpacity ?? 0.04}"/></linearGradient>`;
+        const bandD = `${lineD} L${basePts[basePts.length - 1][0].toFixed(1)},${basePts[basePts.length - 1][1].toFixed(1)}${smoothPathReverseSegments(basePts)} Z`;
+        fillsSvg += `<path d="${bandD}" fill="url(#${gid})" />`;
+      }
     }
-    pathsSvg += `<path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" stroke-linecap="round" />`;
   });
+
+  // Draw primary series (series[0]) last so it renders crisp on top where lines overlap
+  for (let idx = series.length - 1; idx >= 0; idx--) {
+    const s = series[idx];
+    const lineD = smoothPath(allSeriesPts[idx]);
+    strokesSvg += `<path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" stroke-linecap="round" />`;
+  }
 
   const crosshairSvg = `<line class="xhair" x1="0" x2="0" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--hairline-strong)" stroke-width="1.2" style="opacity:0;pointer-events:none" />`;
   const dotsSvg = series
@@ -136,7 +164,7 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
     .map((s) => `<span class="legend-item"><span class="swatch" style="background:${s.color}"></span>${s.label}</span>`)
     .join("")}</div>`;
 
-  container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="display:block;overflow:visible"><defs>${defsSvg}</defs>${gridSvg}${xLabelsSvg}${pathsSvg}${crosshairSvg}${dotsSvg}${hitSvg}</svg>${legendHtml}`;
+  container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="display:block;overflow:visible"><defs>${defsSvg}</defs>${gridSvg}${xLabelsSvg}${fillsSvg}${strokesSvg}${crosshairSvg}${dotsSvg}${hitSvg}</svg>${legendHtml}`;
 
   const xhair = container.querySelector(".xhair");
   const xdots = container.querySelectorAll(".xdot");
