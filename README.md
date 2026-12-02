@@ -25,7 +25,7 @@ A lightweight, **strictly on-demand** telemetry dashboard for self-hosted AI cod
 | **Machine & Services** | `/proc/uptime`, `/proc/meminfo`, `df`, `systemctl --user` | Full-width 4-tile host strip: uptime & load averages, RAM usage, NVMe & projects storage, and `systemd --user` service status |
 | **PR Growth** | `gh api graphql` + local SQLite cache (`data/pr_cache.sqlite`) | Cross-repo Created / Merged / Closed / Open PRs, Cumulative vs Daily chart, and an Open PR triage list with **Needs Attention** filter (merge conflicts & failing CI) |
 | **Orchestration** | Read-only SQLite (`~/.t3/userdata/statev2.sqlite?mode=ro`) | Daily Bars / Trend chart (auto-trimming empty leading days), 4-stat summary strip, active runs, and provider thread share bar |
-| **Spend, Models & $/PR** | `ccusage daily --json --by-agent` | Stacked daily Cost/Tokens chart, dedicated **Top Models** breakdown, and switchable **Providers** / **$/PR** efficiency panel |
+| **Spend, Models & $/PR** | `ccusage daily --json --by-agent` (requires [`ccusage`](#external-tools)) | Stacked daily Cost/Tokens chart, dedicated **Top Models** breakdown, and switchable **Providers** / **$/PR** efficiency panel |
 
 ### Shortcuts & Interactions
 
@@ -36,17 +36,73 @@ A lightweight, **strictly on-demand** telemetry dashboard for self-hosted AI cod
 
 ## Requirements
 
-- **Python 3.10+** (standard library only)
-- Optional collectors activate automatically when their tools/credentials exist on the host:
-  - [`gh`](https://cli.github.com/) (authenticated) for PR Growth
-  - [`ccusage`](https://github.com/ryoppippi/ccusage) for Token & Spend analytics
-  - `agy` CLI (`>= 1.1.11`) for Antigravity quotas
-  - T3 Code (`~/.t3/userdata/statev2.sqlite`) for Orchestration metrics
-  - Tailscale (optional, for private HTTPS access across devices)
+- **Python 3.10+** (standard library only). The server needs no other tool to start.
+- **Linux** with `/proc`, `df` and `systemctl --user` for the Machine & Services panel and the service installer.
+
+### External tools
+
+A missing tool only affects its own panels; the server still starts and the rest keep working.
+
+| Tool | Needed | Panels it powers |
+|---|---|---|
+| [`ccusage`](https://github.com/ryoppippi/ccusage) | **Required** for the spend panels | API-Eq Spend, Cost / Merged PR, Spend & Tokens, Top Models, Breakdown. Cursor spend needs it too, although that data comes from T3 Code's cache |
+| [`gh`](https://cli.github.com/), signed in | For pull request data | PRs Merged, PR Growth, Cost / Merged PR |
+| [T3 Code](https://github.com/pingdotgg/t3code) | Optional | Sub-agents, Orchestration, Cursor spend in the spend panels |
+| [`agy`](https://antigravity.google/docs/getting-started?tab=cli) 1.1.11 or newer | Optional | Antigravity card in Provider Limits |
+| [Claude Code](https://code.claude.com/docs/en/setup), signed in | Optional | Claude card in Provider Limits |
+| [Codex CLI](https://github.com/openai/codex), signed in | Optional | Codex card in Provider Limits |
+| [Cursor CLI](https://cursor.com/cli), signed in | Optional | Cursor card in Provider Limits |
+| [Tailscale](https://tailscale.com/download/linux) | Optional | No panel; private HTTPS access from your other devices |
+
+Install and check each one you want:
+
+```bash
+# Python: install 3.10 or newer from your distribution
+python3 --version
+
+# ccusage (needs Node.js and npm: https://nodejs.org/)
+npm install -g ccusage
+ccusage --version
+ccusage daily --json --by-agent          # prints your usage data
+
+# GitHub CLI: install from https://github.com/cli/cli#installation
+gh auth login
+gh auth status
+
+# T3 Code: run `t3` once so it creates its database
+curl -fsSL https://t3.codes/install.sh | sh
+t3
+test -f ~/.t3/userdata/statev2.sqlite && echo found
+
+# Antigravity CLI: run `agy` once and sign in
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+agy --version
+
+# Claude Code: run `claude` once and sign in
+curl -fsSL https://claude.ai/install.sh | bash
+test -f ~/.claude/.credentials.json && echo found
+
+# Codex CLI
+npm install -g @openai/codex
+codex login
+test -f ~/.codex/auth.json && echo found
+
+# Cursor CLI
+curl https://cursor.com/install -fsS | bash
+cursor-agent login
+test -f ~/.config/cursor/auth.json && echo found
+
+# Tailscale
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+tailscale status
+```
 
 ---
 
 ## Quick Start
+
+Setting up with a coding agent, or want a check after every step? Follow [AGENTS.md](AGENTS.md).
 
 ```bash
 git clone https://github.com/rishi23root/ccserver.git
@@ -60,11 +116,13 @@ Open `http://127.0.0.1:2300` in your browser.
 
 ```bash
 chmod +x scripts/install.sh
-./scripts/install.sh
+./scripts/install.sh                     # or: ./scripts/install.sh --with-ccusage
 
 # Expose privately on your tailnet (HTTPS, tailnet-only)
 tailscale serve --bg --https=2300 http://127.0.0.1:2300
 ```
+
+If `ccusage` is not on `PATH`, the script says how to install it and carries on. With `--with-ccusage` it runs `npm install -g ccusage` first. If you install `ccusage` later, run the script again so the service `PATH` includes it.
 
 > **Port tip:** Avoid ports `6665–6669` (blocked by Chrome/Safari as `ERR_UNSAFE_PORT` for IRC). Port `2300` (default) works across all desktop and mobile browsers.
 
@@ -114,6 +172,7 @@ ccserver/
 ├── web/                        # Zero-build frontend (HTML, CSS, ES modules, SVG charts)
 ├── deploy/ccserver.service     # Example systemd --user unit
 ├── scripts/install.sh          # One-step systemd installer
+├── AGENTS.md                   # Ordered setup steps with checks
 └── LICENSE                     # MIT
 ```
 
