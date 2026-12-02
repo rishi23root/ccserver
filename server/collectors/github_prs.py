@@ -395,7 +395,7 @@ def collect_prs(days: int = 30, author: str = GITHUB_AUTHOR) -> dict[str, Any]:
                 "failingCiOpen": len(failing_ci),
             },
             "series": series,
-            "openPRs": open_prs[:15],
+            "openPRs": open_prs[:50],
             "risks": risks,
         }
     finally:

@@ -3,6 +3,7 @@ import { renderAreaLineChart, renderStackedBarChart } from "/charts.js";
 const state = {
   days: "30",
   prMode: "cumulative",
+  prFilter: "all",
   ccusageMode: "cost",
   data: {
     system: null,
@@ -298,23 +299,46 @@ function renderPrs(res) {
     openWrap.innerHTML = `<div class="open-prs-head">Open PRs (0)</div>`;
     return;
   }
-  openWrap.innerHTML =
-    `<div class="open-prs-head">Open PRs (${s.open})</div>` +
-    openList
-      .slice(0, 6)
-      .map((pr) => {
-        const shortRepo = (pr.repo || "").split("/").pop();
-        let badge = `<span class="tag ok">clean</span>`;
-        if (pr.mergeable === "CONFLICTING") badge = `<span class="tag bad">conflict</span>`;
-        else if (pr.checks === "FAILURE" || pr.checks === "ERROR") badge = `<span class="tag bad">CI fail</span>`;
-        else if (pr.checks === "PENDING") badge = `<span class="tag warn">CI pending</span>`;
-        else if (pr.isDraft) badge = `<span class="tag muted">draft</span>`;
-        return `<a class="open-pr-row" href="${escapeHtml(pr.url)}" target="_blank" rel="noreferrer">
-          <span class="open-pr-title"><span class="open-pr-repo">${escapeHtml(shortRepo)}#${pr.number}</span>${escapeHtml(pr.title)}</span>
-          ${badge}
-        </a>`;
-      })
-      .join("");
+
+  const needsAttention = openList.filter(
+    (pr) => pr.mergeable === "CONFLICTING" || pr.checks === "FAILURE" || pr.checks === "ERROR"
+  );
+  const shown = state.prFilter === "attention" ? needsAttention : openList;
+
+  const filterHtml = `
+    <div class="open-prs-bar">
+      <div class="open-prs-head">Open PRs (${s.open})</div>
+      <div class="segmented small" id="pr-filter-selector">
+        <button type="button" data-filter="all" class="${state.prFilter === "all" ? "active" : ""}">All (${openList.length})</button>
+        <button type="button" data-filter="attention" class="${state.prFilter === "attention" ? "active" : ""}">Needs Attention (${needsAttention.length})</button>
+      </div>
+    </div>`;
+
+  const rowsHtml = shown.length
+    ? shown
+        .slice(0, 8)
+        .map((pr) => {
+          const shortRepo = (pr.repo || "").split("/").pop();
+          let badge = `<span class="tag ok">clean</span>`;
+          if (pr.mergeable === "CONFLICTING") badge = `<span class="tag bad">conflict</span>`;
+          else if (pr.checks === "FAILURE" || pr.checks === "ERROR") badge = `<span class="tag bad">CI fail</span>`;
+          else if (pr.checks === "PENDING") badge = `<span class="tag warn">CI pending</span>`;
+          else if (pr.isDraft) badge = `<span class="tag muted">draft</span>`;
+          return `<a class="open-pr-row" href="${escapeHtml(pr.url)}" target="_blank" rel="noreferrer">
+            <span class="open-pr-title"><span class="open-pr-repo">${escapeHtml(shortRepo)}#${pr.number}</span>${escapeHtml(pr.title)}</span>
+            ${badge}
+          </a>`;
+        })
+        .join("")
+    : `<div class="limit-note">No open PRs currently have conflicts or failing CI.</div>`;
+
+  openWrap.innerHTML = filterHtml + rowsHtml;
+  openWrap.querySelector("#pr-filter-selector")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-filter]");
+    if (!btn) return;
+    state.prFilter = btn.dataset.filter;
+    renderPrs(state.data.prs);
+  });
 }
 
 // 4. Render Sessions
@@ -430,6 +454,92 @@ function renderCcusage(res) {
     </table>
     <div class="limit-note" style="margin-top:8px">${escapeHtml(d.note || "")}</div>
   `;
+
+  // Top Models by Spend
+  const modelsEl = document.getElementById("top-models-list");
+  const models = (d.topModels || []).filter((m) => m.cost > 0 || m.tokens > 0).slice(0, 6);
+  if (!models.length) {
+    modelsEl.innerHTML = `<div class="limit-note">No model breakdown available.</div>`;
+  } else {
+    const maxCost = Math.max(...models.map((m) => m.cost), 0.01);
+    modelsEl.innerHTML = models
+      .map((m) => {
+        const pct = Math.max(2, Math.round((m.cost / maxCost) * 100));
+        const color = PROVIDER_COLORS[m.agent] || "var(--accent)";
+        return `
+          <div class="model-row">
+            <div class="model-top">
+              <span class="model-name" title="${escapeHtml(m.model)}">${escapeHtml(m.model)}</span>
+              <span class="model-nums"><strong>${fmtUsd(m.cost)}</strong> · ${fmtTokens(m.tokens)}</span>
+            </div>
+            <div class="model-bar"><span style="width:${pct}%;background:${color}"></span></div>
+          </div>`;
+      })
+      .join("");
+  }
+}
+
+// 6. Render Cost-per-Merged-PR Efficiency (correlates ccusage + prs)
+function renderEfficiency() {
+  const kpisEl = document.getElementById("efficiency-kpis");
+  const chartEl = document.getElementById("efficiency-chart");
+  const metaEl = document.getElementById("efficiency-meta");
+
+  const prs = state.data.prs?.data;
+  const cc = state.data.ccusage?.data;
+  if (!prs || !cc) {
+    kpisEl.innerHTML = `<div class="limit-note">Waiting for PR and spend data…</div>`;
+    chartEl.innerHTML = "";
+    return;
+  }
+
+  const spendByDate = new Map((cc.daily || []).map((r) => [r.date, Number(r.totalCost || 0)]));
+  const mergedByDate = new Map((prs.series || []).map((r) => [r.date, Number(r.merged || 0)]));
+
+  // Align overlapping dates from the active window
+  const dates = (cc.daily || []).map((r) => r.date).filter((d) => mergedByDate.has(d));
+  let totalSpend = 0;
+  let totalMerged = 0;
+  const series = [];
+
+  for (const d of dates) {
+    const cost = spendByDate.get(d) || 0;
+    const merged = mergedByDate.get(d) || 0;
+    totalSpend += cost;
+    totalMerged += merged;
+    series.push({
+      date: d,
+      costPerPr: merged > 0 ? Number((cost / merged).toFixed(2)) : 0,
+      rollingCostPerPr: totalMerged > 0 ? Number((totalSpend / totalMerged).toFixed(2)) : 0,
+    });
+  }
+
+  const winAvg = totalMerged > 0 ? totalSpend / totalMerged : null;
+  const lastDay = dates[dates.length - 1];
+  const todaySpend = lastDay ? spendByDate.get(lastDay) || 0 : 0;
+  const todayMerged = lastDay ? mergedByDate.get(lastDay) || 0 : 0;
+  const todayRatio = todayMerged > 0 ? todaySpend / todayMerged : null;
+
+  metaEl.textContent = `${dates.length}d overlap · ${totalMerged} merged PRs`;
+  kpisEl.innerHTML = `
+    <div class="eff-kpi"><div class="lbl">Window Avg</div><div class="val">${winAvg != null ? fmtUsd(winAvg) : "—"}</div><div class="sub">per merged PR</div></div>
+    <div class="eff-kpi"><div class="lbl">Latest Day</div><div class="val">${todayRatio != null ? fmtUsd(todayRatio) : "—"}</div><div class="sub">${todayMerged} merged · ${fmtUsd(todaySpend)}</div></div>
+    <div class="eff-kpi"><div class="lbl">Window Spend</div><div class="val">${fmtUsd(totalSpend)}</div><div class="sub">${totalMerged} PRs merged</div></div>
+  `;
+
+  if (!series.length) {
+    chartEl.innerHTML = `<div class="limit-note">No overlapping spend and PR dates yet.</div>`;
+    return;
+  }
+
+  renderAreaLineChart(chartEl, {
+    data: series,
+    series: [
+      { key: "rollingCostPerPr", label: "Cumulative $/Merged PR", color: "#4f7a65", area: true },
+      { key: "costPerPr", label: "Daily $/Merged PR", color: "#d97757", area: false, width: 1.5 },
+    ],
+    formatY: fmtUsd,
+  });
 }
 
 // Data fetching (strictly on-demand)
@@ -450,9 +560,15 @@ async function loadEndpoint(name, force = false) {
 
   if (name === "system") renderSystem(state.data.system);
   if (name === "limits") renderLimits(state.data.limits);
-  if (name === "prs") renderPrs(state.data.prs);
+  if (name === "prs") {
+    renderPrs(state.data.prs);
+    renderEfficiency();
+  }
   if (name === "sessions") renderSessions(state.data.sessions);
-  if (name === "ccusage") renderCcusage(state.data.ccusage);
+  if (name === "ccusage") {
+    renderCcusage(state.data.ccusage);
+    renderEfficiency();
+  }
   renderRisks();
   document.getElementById("last-updated").textContent = `Last pull: ${new Date().toLocaleTimeString()}`;
 }
