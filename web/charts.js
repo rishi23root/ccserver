@@ -34,6 +34,39 @@ function shortDate(iso) {
   return `${months[parseInt(iso.slice(5, 7), 10) - 1] || ""} ${parseInt(iso.slice(8, 10), 10)}`;
 }
 
+// 11px ui-monospace is 0.6em. "Nov 21" measures 39.6px; "Dec 4" measures 33px.
+const DATE_LABEL_ADVANCE = 6.6;
+const DATE_LABEL_GAP = 10;
+
+function dateLabelBox(text, x, anchor) {
+  const w = String(text).length * DATE_LABEL_ADVANCE;
+  if (anchor === "start") return [x, x + w];
+  if (anchor === "end") return [x - w, x];
+  return [x - w / 2, x + w / 2];
+}
+
+// First and last day always stay. Interior ticks keep the old stride, then any
+// tick whose glyphs would touch a neighbor — usually the day before the last
+// label — is left off so "Dec 3" and "Dec 4" cannot draw as "DecDec 4".
+function dateLabelIndices(n, xAt, textAt, anchorAt, plotWidth) {
+  if (n <= 1) return n === 1 ? [0] : [];
+  const maxLabels = Math.max(4, Math.min(8, Math.floor(plotWidth / 95)));
+  const labelEvery = Math.max(1, Math.ceil(n / maxLabels));
+  const box = (i) => dateLabelBox(textAt(i), xAt(i), anchorAt(i));
+  const kept = [0];
+  const lastBox = box(n - 1);
+  for (let i = 1; i < n - 1; i++) {
+    if (i % labelEvery !== 0) continue;
+    const b = box(i);
+    const prev = box(kept[kept.length - 1]);
+    if (b[0] < prev[1] + DATE_LABEL_GAP) continue;
+    if (lastBox[0] < b[1] + DATE_LABEL_GAP) continue;
+    kept.push(i);
+  }
+  kept.push(n - 1);
+  return kept;
+}
+
 function niceMax(val) {
   if (val <= 0) return 4;
   const exp = Math.pow(10, Math.floor(Math.log10(val)));
@@ -104,13 +137,12 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
     gridSvg += `<text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${formatY(val)}</text>`;
   }
 
-  const maxLabels = Math.max(4, Math.min(8, Math.floor(iw / 95)));
-  const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
+  const anchorAt = (i) => (data.length === 1 ? "middle" : i === 0 ? "start" : i === data.length - 1 ? "end" : "middle");
+  const labelIdx = new Set(dateLabelIndices(data.length, xAt, (i) => shortDate(data[i].date), anchorAt, iw));
   let xLabelsSvg = "";
   data.forEach((pt, i) => {
-    if (i === 0 || i === data.length - 1 || i % labelEvery === 0) {
-      const anchor = data.length === 1 ? "middle" : i === 0 ? "start" : i === data.length - 1 ? "end" : "middle";
-      xLabelsSvg += `<text x="${xAt(i)}" y="${H - 5}" text-anchor="${anchor}" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${shortDate(pt.date)}</text>`;
+    if (labelIdx.has(i)) {
+      xLabelsSvg += `<text x="${xAt(i)}" y="${H - 5}" text-anchor="${anchorAt(i)}" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${shortDate(pt.date)}</text>`;
     }
   });
 
@@ -242,15 +274,17 @@ export function renderStackedBarChart(container, { data, series, height = 225, f
 
   const slotW = iw / data.length;
   const barW = Math.max(5, Math.min(34, slotW * 0.7));
-  const maxLabels = Math.max(4, Math.min(8, Math.floor(iw / 95)));
-  const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
+  const xCenterAt = (i) => pad.l + i * slotW + slotW / 2;
+  const labelIdx = new Set(
+    dateLabelIndices(data.length, xCenterAt, (i) => shortDate(data[i].date), () => "middle", iw)
+  );
 
   let barsSvg = "";
   let xLabelsSvg = "";
   let hitSvg = "";
 
   data.forEach((pt, i) => {
-    const xCenter = pad.l + i * slotW + slotW / 2;
+    const xCenter = xCenterAt(i);
     const xLeft = xCenter - barW / 2;
     let accum = 0;
     series.forEach((s) => {
@@ -263,7 +297,7 @@ export function renderStackedBarChart(container, { data, series, height = 225, f
       accum += val;
     });
 
-    if (i === 0 || i === data.length - 1 || i % labelEvery === 0) {
+    if (labelIdx.has(i)) {
       xLabelsSvg += `<text x="${xCenter.toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--ink-3)" font-family="var(--mono)" font-size="11">${shortDate(pt.date)}</text>`;
     }
 
