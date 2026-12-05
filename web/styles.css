@@ -608,16 +608,27 @@ html, body {
 }
 
 .provider-card {
+  position: relative;
+  overflow: hidden;
   background: var(--card-alt);
   border: 1px solid var(--hairline);
-  border-top: 3px solid var(--prov-color, var(--accent));
   border-radius: var(--radius-sm);
-  padding: 11px 13px;
+  padding: 13px 13px 11px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
   transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.provider-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--prov-color, var(--accent));
 }
 
 .p-head {
@@ -634,6 +645,14 @@ html, body {
   align-items: center;
   gap: 7px;
   letter-spacing: -0.01em;
+}
+
+.p-logo {
+  width: 15px;
+  height: 15px;
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--prov-color, var(--accent));
 }
 
 .swatch {
@@ -654,6 +673,8 @@ html, body {
   font-family: var(--mono);
   font-size: 10.5px;
   color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .p-status {
