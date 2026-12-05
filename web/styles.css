@@ -655,6 +655,17 @@ html, body {
   color: var(--prov-color, var(--accent));
 }
 
+.p-logo.sm {
+  width: 13px;
+  height: 13px;
+}
+
+.prov-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .swatch {
   width: 8px;
   height: 8px;
@@ -916,6 +927,12 @@ html, body {
   color: var(--ink-2);
 }
 
+.share-labels > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .share-labels strong { color: var(--ink); font-weight: 650; }
 
 /* Models & Breakdown */
@@ -936,12 +953,19 @@ html, body {
 }
 
 .model-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-family: var(--mono);
   font-size: 12.5px;
+  color: var(--ink);
+}
+
+.model-name-text {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--ink);
 }
 
 .model-val { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
@@ -1025,10 +1049,17 @@ html, body {
 .tt-row {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 15px;
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.tt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 /* Skeletons */
