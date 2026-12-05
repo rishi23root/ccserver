@@ -10,7 +10,7 @@ function showTooltip(evt, title, rows) {
     rows
       .map(
         (r) =>
-          `<div class="tt-row"><span style="color:${r.color || "var(--ink-2)"}">${r.label}</span><strong>${r.value}</strong></div>`
+          `<div class="tt-row"><span class="tt-label" style="color:${r.color || "var(--ink-2)"}">${r.icon || ""}${r.label}</span><strong>${r.value}</strong></div>`
       )
       .join("");
   tooltipEl.classList.remove("hidden");
@@ -202,7 +202,7 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
   });
 
   const legendHtml = `<div class="chart-legend">${series
-    .map((s) => `<span class="legend-item"><span class="swatch" style="background:${s.color}"></span>${s.label}</span>`)
+    .map((s) => `<span class="legend-item">${s.icon || `<span class="swatch" style="background:${s.color}"></span>`}${s.label}</span>`)
     .join("")}</div>`;
 
   container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="display:block;overflow:visible"><defs>${defsSvg}</defs>${gridSvg}${xLabelsSvg}${fillsSvg}${strokesSvg}${crosshairSvg}${dotsSvg}${hitSvg}</svg>${legendHtml}`;
@@ -231,6 +231,7 @@ export function renderAreaLineChart(container, { data, series, height = 225, for
           label: s.label,
           value: formatY(Number(pt[s.key] || 0)),
           color: s.color,
+          icon: s.icon,
         }))
       );
     });
@@ -305,7 +306,7 @@ export function renderStackedBarChart(container, { data, series, height = 225, f
   });
 
   const legendHtml = `<div class="chart-legend">${series
-    .map((s) => `<span class="legend-item"><span class="swatch" style="background:${s.color}"></span>${s.label}</span>`)
+    .map((s) => `<span class="legend-item">${s.icon || `<span class="swatch" style="background:${s.color}"></span>`}${s.label}</span>`)
     .join("")}</div>`;
 
   container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="display:block;overflow:visible">${gridSvg}${xLabelsSvg}${barsSvg}${hitSvg}</svg>${legendHtml}`;
@@ -319,6 +320,7 @@ export function renderStackedBarChart(container, { data, series, height = 225, f
           label: s.label,
           value: formatY(Number(pt[s.key] || 0)),
           color: s.color,
+          icon: s.icon,
         }));
       const total = series.reduce((acc, s) => acc + Number(pt[s.key] || 0), 0);
       rows.push({ label: "Total", value: formatY(total) });
