@@ -255,9 +255,12 @@ class AntigravityDiscoveryFallbackTests(unittest.TestCase):
                     1,
                     stdout="",
                     stderr=(
-                        "Error reading /home/secretuser/.t3/userdata/providers/antigravity/deadbeef1234/token "
-                        "Bearer ya29.super-secret-oauth-token-12345 "
-                        "https://accounts.google.com/o/oauth2/auth?client_id=999&state=secretstate"
+                        "Error reading /home/secretuser/.t3/userdata/providers/antigravity/deadbeef1234/creds "
+                        "Authorization: Bearer abc.def.ghi "
+                        "{\"access_token\": \"gho_SuperSecretToken987654\"} "
+                        "refresh=1//0gAbCdEfGhIj-secret "
+                        "AIzaSyA-secret-key-value "
+                        "https://accounts.google.com/auth?client_id=999&state=secretstate"
                     ),
                 )
             if cmd[0] == str(path_bin):
@@ -292,7 +295,10 @@ class AntigravityDiscoveryFallbackTests(unittest.TestCase):
             "secretuser",
             "secretdir",
             "deadbeef1234",
-            "ya29.super-secret-oauth-token-12345",
+            "abc.def.ghi",
+            "gho_SuperSecretToken987654",
+            "1//0gAbCdEfGhIj-secret",
+            "AIzaSyA-secret-key-value",
             "client_id=999",
             "secretstate",
             str(self.root),
@@ -363,6 +369,48 @@ class AntigravityDiscoveryFallbackTests(unittest.TestCase):
         self.assertIn("exec failed (Permission denied)", msg)
         self.assertNotIn("secretdir", msg)
         self.assertNotIn("broken-agy", msg)
+
+    def test_sanitize_cli_error_redacts_auth_headers_json_keys_and_refresh_tokens(self) -> None:
+        samples = [
+            ("Authorization: Bearer abc.def.ghi", "abc.def.ghi"),
+            ('{"access_token": "gho_SuperSecretToken987654"}', "gho_SuperSecretToken987654"),
+            ('{"api_key": "AIzaSyA-secret-key-value"}', "AIzaSyA-secret-key-value"),
+            ("refresh failed 1//0gAbCdEfGhIj-secret", "1//0gAbCdEfGhIj-secret"),
+            ("failed ~/secret/antigravity-token: denied", "secret/antigravity-token"),
+        ]
+        for raw, secret in samples:
+            sanitized = limits._sanitize_cli_error(1, raw)
+            self.assertNotIn(secret, sanitized, f"Leaked {secret!r} in {sanitized!r}")
+
+    def test_bare_env_override_not_on_path_does_not_resolve_cwd_file(self) -> None:
+        cwd_bin = _make_executable(self.root / "my-custom-agy")
+        path_bin = _make_executable(self.root / "pathbin" / "agy")
+        prev_cwd = os.getcwd()
+        os.chdir(self.root)
+        try:
+            calls: list[str] = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append(cmd[0])
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=_valid_usage_json("PATH Fallback"), stderr=""
+                )
+
+            with (
+                mock.patch.dict(os.environ, {"CCSERVER_AGY_BIN": "my-custom-agy"}),
+                mock.patch.object(limits.shutil, "which", side_effect=lambda name: str(path_bin) if name == "agy" else None),
+                mock.patch.object(limits.subprocess, "run", side_effect=fake_run),
+            ):
+                result = limits._fetch_antigravity()
+
+            self.assertEqual(calls, [str(path_bin)])
+            self.assertEqual(result["groups"][0]["name"], "PATH Fallback")
+
+            # Explicit relative path ./my-custom-agy resolves to absolute path
+            resolved = limits._resolve_override_bin("./my-custom-agy")
+            self.assertEqual(resolved, cwd_bin.resolve())
+        finally:
+            os.chdir(prev_cwd)
 
 
 if __name__ == "__main__":
