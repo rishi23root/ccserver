@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from server.cache import OnDemandCache
@@ -18,6 +19,8 @@ from server.config import (
     CODEX_AUTH_PATH,
     CURSOR_AUTH_PATH,
     CURSOR_CLI_CONFIG_PATH,
+    HOME,
+    T3_USERDATA_DIR,
     TTL_LIMITS_AGY,
     TTL_LIMITS_CLAUDE,
     TTL_LIMITS_CODEX,
@@ -77,23 +80,165 @@ def _format_reset_in(reset_ts: float | None) -> str | None:
     return f"{mins}m"
 
 
+def _find_t3_antigravity_bin() -> Path | None:
+    roots = [T3_USERDATA_DIR.parent / "tools" / "antigravity-acp"]
+    default_root = HOME / ".t3" / "tools" / "antigravity-acp"
+    if default_root not in roots:
+        roots.append(default_root)
+
+    bin_names = ("antigravity", "antigravity.exe")
+    fallback_bins: list[tuple[float, Path]] = []
+
+    for root in roots:
+        if not root.is_dir():
+            continue
+        try:
+            platform_dirs = sorted(p for p in root.iterdir() if p.is_dir())
+        except OSError:
+            continue
+
+        for pdir in platform_dirs:
+            active_path = pdir / "active.json"
+            if active_path.is_file():
+                try:
+                    active = json.loads(active_path.read_text(encoding="utf-8"))
+                    release_id = active.get("releaseId")
+                    if isinstance(release_id, str) and release_id:
+                        for name in bin_names:
+                            cand = pdir / "versions" / release_id / name
+                            if cand.is_file() and os.access(cand, os.X_OK):
+                                return cand
+                except Exception:
+                    pass
+
+            versions_dir = pdir / "versions"
+            if not versions_dir.is_dir():
+                continue
+            try:
+                ver_dirs = list(versions_dir.iterdir())
+            except OSError:
+                continue
+            for vdir in ver_dirs:
+                if not vdir.is_dir():
+                    continue
+                for name in bin_names:
+                    cand = vdir / name
+                    if cand.is_file() and os.access(cand, os.X_OK):
+                        try:
+                            fallback_bins.append((cand.stat().st_mtime, cand))
+                        except OSError:
+                            pass
+
+    if fallback_bins:
+        fallback_bins.sort(key=lambda item: item[0], reverse=True)
+        return fallback_bins[0][1]
+    return None
+
+
+def _find_t3_antigravity_usage_home() -> Path | None:
+    providers_dir = T3_USERDATA_DIR / "providers" / "antigravity"
+    if not providers_dir.is_dir():
+        return None
+
+    candidates: list[tuple[int, float, Path]] = []
+    try:
+        profile_dirs = list(providers_dir.iterdir())
+    except OSError:
+        return None
+
+    for profile_dir in profile_dirs:
+        if not profile_dir.is_dir():
+            continue
+        usage_home = profile_dir / "usage-home"
+        if not usage_home.is_dir():
+            continue
+        token_path = usage_home / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+        if token_path.is_file():
+            try:
+                candidates.append((1, token_path.stat().st_mtime, usage_home))
+                continue
+            except OSError:
+                pass
+        gemini_dir = usage_home / ".gemini"
+        if gemini_dir.is_dir():
+            try:
+                candidates.append((0, gemini_dir.stat().st_mtime, usage_home))
+            except OSError:
+                pass
+
+    if candidates:
+        candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return candidates[0][2]
+    return None
+
+
+def _antigravity_cli_candidates() -> list[tuple[str, dict[str, str] | None, str]]:
+    candidates: list[tuple[str, dict[str, str] | None, str]] = []
+
+    agy_bin = shutil.which("agy")
+    if not agy_bin:
+        local_agy = HOME / ".local" / "bin" / "agy"
+        if local_agy.is_file():
+            agy_bin = str(local_agy)
+    if agy_bin and os.path.exists(agy_bin):
+        candidates.append((agy_bin, None, "agy --print /usage"))
+
+    t3_bin = _find_t3_antigravity_bin()
+    if t3_bin is not None:
+        usage_home = _find_t3_antigravity_usage_home()
+        env: dict[str, str] | None = None
+        if usage_home is not None:
+            env = os.environ.copy()
+            env["HOME"] = str(usage_home)
+        candidates.append((str(t3_bin), env, "t3 antigravity --print /usage"))
+
+    return candidates
+
+
 def _fetch_antigravity() -> dict[str, Any]:
-    agy_bin = shutil.which("agy") or str(os.path.expanduser("~/.local/bin/agy"))
-    if not os.path.exists(agy_bin):
+    candidates = _antigravity_cli_candidates()
+    if not candidates:
         raise RuntimeError("agy CLI not installed")
 
-    res = subprocess.run(
-        [agy_bin, "--print", "/usage", "--output-format", "json", "--log-file", "/dev/null"],
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=False,
-    )
-    if res.returncode != 0:
-        err = (res.stderr or res.stdout or "").strip()[:200]
-        raise RuntimeError(f"agy exited {res.returncode}: {err}")
+    payload: dict[str, Any] | None = None
+    source = "agy --print /usage"
+    last_err: str | None = None
 
-    payload = json.loads(res.stdout)
+    for cli_bin, env, cand_source in candidates:
+        try:
+            res = subprocess.run(
+                [cli_bin, "--print", "/usage", "--output-format", "json", "--log-file", "/dev/null"],
+                stdin=subprocess.DEVNULL,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            last_err = str(exc)
+            continue
+
+        if res.returncode != 0:
+            err = (res.stderr or res.stdout or "").strip()[:200]
+            last_err = f"agy exited {res.returncode}: {err}"
+            continue
+
+        try:
+            parsed = json.loads(res.stdout)
+        except json.JSONDecodeError as exc:
+            last_err = f"agy returned invalid JSON: {exc}"
+            continue
+        if not isinstance(parsed, dict):
+            last_err = "agy returned unexpected JSON payload"
+            continue
+        payload = parsed
+        source = cand_source
+        break
+
+    if payload is None:
+        raise RuntimeError(last_err or "agy CLI failed")
+
     groups_raw = ((payload.get("command") or {}).get("data") or {}).get("groups") or []
     groups: list[dict[str, Any]] = []
     for g in groups_raw:
@@ -129,7 +274,7 @@ def _fetch_antigravity() -> dict[str, Any]:
         "id": "antigravity",
         "name": "Antigravity",
         "plan": "Google Antigravity",
-        "source": "agy --print /usage",
+        "source": source,
         "groups": groups,
     }
 
