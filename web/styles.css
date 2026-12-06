@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --bg: #f6f5f0;
   --card: #ffffff;
   --card-alt: #f1efe7;
@@ -37,6 +38,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #10100f;
   --card: #181816;
   --card-alt: #22211e;
@@ -270,12 +272,10 @@ html, body {
 /* Summary toggle: phones only */
 .risks-toggle { display: none; }
 
-/* Desktop: alerts live in the top-bar bell popover, not an inline pill wall */
-@media (min-width: 721px) {
-  .risks-banner { display: none !important; }
-}
+/* Alerts live in the top-bar bell popover on desktop and mobile */
+.risks-banner { display: none !important; }
 
-/* Top-bar notification bell + popover (desktop) */
+/* Top-bar notification bell + popover */
 .notif-wrap { position: relative; display: inline-flex; }
 .notif-btn { position: relative; }
 .notif-btn:not(.has-alerts) { color: var(--ink-3); }
@@ -327,7 +327,23 @@ html, body {
   border-bottom: 1px solid var(--hairline);
 }
 .notif-head span { color: var(--ink-3); font-size: 11.5px; }
-.notif-list { max-height: min(60vh, 380px); overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.notif-list {
+  max-height: min(60vh, 380px);
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-strong) transparent;
+}
+.notif-list::-webkit-scrollbar { width: 6px; }
+.notif-list::-webkit-scrollbar-track { background: transparent; }
+.notif-list::-webkit-scrollbar-thumb {
+  background: var(--hairline-strong);
+  border-radius: 99px;
+}
+.notif-list::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
 .notif-item {
   display: flex;
   align-items: flex-start;
@@ -1162,8 +1178,8 @@ html, body {
 
 /* ---------- Phone layout (720px and under) ---------- */
 @media (max-width: 720px) {
-  /* Alerts: one short summary row that opens to the full list; bell is desktop only */
-  .notif-wrap { display: none; }
+  /* Alerts: keep the same top-bar notification bell + popover on phones */
+  .notif-popover { width: min(360px, calc(100vw - 24px)); }
   .risks-toggle {
     display: flex;
     align-items: center;
@@ -1242,18 +1258,19 @@ html, body {
     overflow: hidden;
   }
 
-  /* Header: two rows. Row 1 brand, uptime (right, beside theme), theme. Row 2 timeframe, pulled-ago, refresh. */
-  .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+  /* Header: two rows. Row 1 brand, uptime, theme, notifications. Row 2 timeframe, pulled-ago, refresh. */
+  .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; }
   .brand-wrap, .controls { display: contents; }
   .brand { grid-column: 1; grid-row: 1; flex-shrink: 0; }
   .brand-title { font-size: 18px; }
   .uptime-pill { grid-column: 2 / 4; grid-row: 1; justify-self: end; max-width: 100%; min-width: 0; padding: 0 8px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 30px; }
   #theme-toggle { grid-column: 4; grid-row: 1; }
+  #notif-wrap { grid-column: 5; grid-row: 1; }
   #window-selector { grid-column: 1 / 3; grid-row: 2; display: flex; min-width: 0; }
   #window-selector button { flex: 1 1 auto; min-width: 0; padding: 0 3px; font-size: 11.5px; }
-  .pull-pill { grid-column: 3; grid-row: 2; padding: 0 7px; font-size: 10px; white-space: nowrap; }
+  .pull-pill { grid-column: 3 / 5; grid-row: 2; justify-self: end; padding: 0 7px; font-size: 10px; white-space: nowrap; }
   .pull-pill .pull-mode, .pull-pill .sep { display: none; }
-  #refresh-all { grid-column: 4; grid-row: 2; width: 32px; padding: 0; }
+  #refresh-all { grid-column: 5; grid-row: 2; width: 32px; padding: 0; }
   #refresh-all span { display: none; }
 
   /* Header controls stay inside their cards */
