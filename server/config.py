@@ -35,6 +35,7 @@ HOST = os.environ.get("CCSERVER_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CCSERVER_PORT", "2300"))
 
 HOME = Path.home()
+AGY_BIN = os.environ.get("CCSERVER_AGY_BIN", "").strip()
 T3_USERDATA_DIR = Path(os.environ.get("T3_USERDATA_DIR", HOME / ".t3" / "userdata"))
 T3_SQLITE_PATH = T3_USERDATA_DIR / "statev2.sqlite"
 CURSOR_AUTH_PATH = HOME / ".config" / "cursor" / "auth.json"
