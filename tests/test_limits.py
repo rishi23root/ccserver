@@ -412,6 +412,40 @@ class AntigravityDiscoveryFallbackTests(unittest.TestCase):
         finally:
             os.chdir(prev_cwd)
 
+    def test_multiple_t3_binaries_and_profiles_try_every_combination(self) -> None:
+        pdir = self.fake_home / ".t3" / "tools" / "antigravity-acp" / "linux-x64"
+        active_bin = _make_executable(pdir / "versions" / "rel-active" / "antigravity")
+        older_bin = _make_executable(pdir / "versions" / "rel-older" / "antigravity")
+        (pdir / "active.json").write_text(json.dumps({"releaseId": "rel-active"}), encoding="utf-8")
+
+        newer_home = self._create_t3_usage_home("prof-new", mtime=5000.0)
+        older_home = self._create_t3_usage_home("prof-old", mtime=3000.0)
+
+        tried: list[tuple[str, str | None]] = []
+
+        def fake_run(cmd, **kwargs):
+            env = kwargs.get("env") or {}
+            tried.append((cmd[0], env.get("HOME")))
+            if cmd[0] == str(older_bin) and env.get("HOME") == str(older_home):
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=_valid_usage_json("Older Bin + Older Profile"), stderr=""
+                )
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="failed")
+
+        with mock.patch.object(limits.subprocess, "run", side_effect=fake_run):
+            result = limits._fetch_antigravity()
+
+        self.assertEqual(
+            tried,
+            [
+                (str(active_bin), str(newer_home)),
+                (str(active_bin), str(older_home)),
+                (str(older_bin), str(newer_home)),
+                (str(older_bin), str(older_home)),
+            ],
+        )
+        self.assertEqual(result["groups"][0]["name"], "Older Bin + Older Profile")
+
 
 if __name__ == "__main__":
     unittest.main()

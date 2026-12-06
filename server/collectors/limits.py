@@ -102,13 +102,13 @@ _SYSTEM_AGY_PATHS: tuple[Path, ...] = (
 _AGY_CLI_TIMEOUT = 20
 
 _RE_URL = re.compile(r"https?://\S+", re.IGNORECASE)
+_RE_REFRESH_TOKEN = re.compile(r"1//[A-Za-z0-9._-]+")
 _RE_PATH = re.compile(r"(?:[A-Za-z]:\\[^\s:'\",;]+|~/[^\s:'\",;]+|/(?:[^\s:'\",;/]+/)+[^\s:'\",;/]*)")
 _RE_SECRET = re.compile(
     r"(?:"
     r"authorization\s*[:=]\s*(?:(?:bearer|basic|token)\s+)?[\"']?[^\s,\"'{}]+[\"']?"
     r"|bearer\s+[\"']?[^\s,\"'{}]+[\"']?"
-    r"|(?:ya29|eyJ|AIza|gho_|ghp_|sk-)[A-Za-z0-9._-]+"
-    r"|1//[A-Za-z0-9._-]+"
+    r"|(?:ya29|eyJ|AIza|gho_|ghp_|sk-)[A-Za-z0-9._+/=-]+"
     r"|[\"']?(?:access_token|refresh_token|id_token|api[_-]?key|client_secret|secret|password|token)[\"']?\s*[:=]\s*[\"']?[^\s,\"'{}]+[\"']?"
     r")",
     re.IGNORECASE,
@@ -332,23 +332,17 @@ def _discover_antigravity_candidates() -> tuple[list[tuple[str, dict[str, str] |
             else:
                 pre_failures.append("t3 antigravity: no authenticated usage-home profile found")
         else:
-            primary_bin = t3_bins[0]
-            for prof_idx, usage_home in enumerate(usage_homes, 1):
-                env = os.environ.copy()
-                env["HOME"] = str(usage_home)
-                if len(t3_bins) == 1 and len(usage_homes) == 1:
-                    diag = "t3 antigravity"
-                elif len(t3_bins) == 1:
-                    diag = f"t3 antigravity (profile #{prof_idx})"
-                else:
-                    diag = f"t3 antigravity #1 (profile #{prof_idx})"
-                add_candidate(str(primary_bin), env, "t3 antigravity --print /usage", diag)
-
-            for bin_idx, older_bin in enumerate(t3_bins[1:], 2):
-                env = os.environ.copy()
-                env["HOME"] = str(usage_homes[0])
-                diag = f"t3 antigravity #{bin_idx} (profile #1)"
-                add_candidate(str(older_bin), env, "t3 antigravity --print /usage", diag)
+            for bin_idx, t3_bin in enumerate(t3_bins, 1):
+                for prof_idx, usage_home in enumerate(usage_homes, 1):
+                    env = os.environ.copy()
+                    env["HOME"] = str(usage_home)
+                    if len(t3_bins) == 1 and len(usage_homes) == 1:
+                        diag = "t3 antigravity"
+                    elif len(t3_bins) == 1:
+                        diag = f"t3 antigravity (profile #{prof_idx})"
+                    else:
+                        diag = f"t3 antigravity #{bin_idx} (profile #{prof_idx})"
+                    add_candidate(str(t3_bin), env, "t3 antigravity --print /usage", diag)
 
     return candidates, pre_failures
 
@@ -375,6 +369,7 @@ def _sanitize_cli_error(returncode: int, raw_output: str) -> str:
         return f"exited {returncode} (authentication required)"
 
     cleaned = _RE_URL.sub("[redacted]", raw_output)
+    cleaned = _RE_REFRESH_TOKEN.sub("[redacted]", cleaned)
     cleaned = _RE_PATH.sub("[path]", cleaned)
     cleaned = _RE_SECRET.sub("[redacted]", cleaned)
     cleaned = " ".join(cleaned.split()).strip()
@@ -402,7 +397,7 @@ def _parse_antigravity_groups(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     continue
                 try:
                     rem_frac = float(b.get("remaining_fraction", 1.0))
-                except (TypeError, ValueError):
+                except (OverflowError, TypeError, ValueError):
                     rem_frac = 1.0
                 if not math.isfinite(rem_frac):
                     rem_frac = 1.0
