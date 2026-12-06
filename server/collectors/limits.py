@@ -4,6 +4,7 @@ import concurrent.futures
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -15,6 +16,7 @@ from typing import Any
 
 from server.cache import OnDemandCache
 from server.config import (
+    AGY_BIN,
     CLAUDE_CREDS_PATH,
     CODEX_AUTH_PATH,
     CURSOR_AUTH_PATH,
@@ -80,13 +82,75 @@ def _format_reset_in(reset_ts: float | None) -> str | None:
     return f"{mins}m"
 
 
-def _find_t3_antigravity_bin() -> Path | None:
+_USER_AGY_REL_PATHS: tuple[tuple[str, ...], ...] = (
+    (".local", "bin", "agy"),
+    ("bin", "agy"),
+    (".antigravity", "bin", "agy"),
+    (".npm-global", "bin", "agy"),
+    (".volta", "bin", "agy"),
+    (".asdf", "shims", "agy"),
+    (".local", "share", "pnpm", "agy"),
+    (".bun", "bin", "agy"),
+)
+
+_SYSTEM_AGY_PATHS: tuple[Path, ...] = (
+    Path("/usr/local/bin/agy"),
+    Path("/opt/homebrew/bin/agy"),
+    Path("/home/linuxbrew/.linuxbrew/bin/agy"),
+)
+
+_AGY_CLI_TIMEOUT = 20
+
+_RE_URL = re.compile(r"https?://\S+", re.IGNORECASE)
+_RE_SECRET = re.compile(
+    r"(?:bearer\s+\S+|(?:ya29|eyJ)[A-Za-z0-9._-]+|(?:access_token|refresh_token|token|api[_-]?key|secret|password|authorization)\s*[:=]\s*\S+)",
+    re.IGNORECASE,
+)
+_RE_PATH = re.compile(r"(?:[A-Za-z]:\\[^\s:'\",;]+|~/[^\s:'\",;]+|/(?:[^\s:'\",;/]+/)+[^\s:'\",;/]*)")
+
+
+def _is_executable_file(path: Path) -> bool:
+    try:
+        return path.is_file() and os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def _resolved_key(path: Path | str) -> str:
+    try:
+        return str(Path(path).resolve())
+    except OSError:
+        return str(path)
+
+
+def _configured_agy_bin() -> str:
+    env_val = os.environ.get("CCSERVER_AGY_BIN")
+    if env_val is not None:
+        return env_val.strip()
+    return AGY_BIN
+
+
+def _resolve_override_bin(raw: str) -> Path | None:
+    if os.sep in raw or (os.altsep and os.altsep in raw) or raw.startswith(("~", ".")):
+        cand = Path(raw).expanduser()
+        return cand if _is_executable_file(cand) else None
+    found = shutil.which(raw)
+    if found:
+        cand = Path(found)
+        if _is_executable_file(cand):
+            return cand
+    cand = Path(raw)
+    return cand if _is_executable_file(cand) else None
+
+
+def _find_t3_antigravity_bins() -> list[Path]:
     roots = [T3_USERDATA_DIR.parent / "tools" / "antigravity-acp"]
     default_root = HOME / ".t3" / "tools" / "antigravity-acp"
     if default_root not in roots:
         roots.append(default_root)
 
     bin_names = ("antigravity", "antigravity.exe")
+    active_bins: list[Path] = []
     fallback_bins: list[tuple[float, Path]] = []
 
     for root in roots:
@@ -106,8 +170,9 @@ def _find_t3_antigravity_bin() -> Path | None:
                     if isinstance(release_id, str) and release_id:
                         for name in bin_names:
                             cand = pdir / "versions" / release_id / name
-                            if cand.is_file() and os.access(cand, os.X_OK):
-                                return cand
+                            if _is_executable_file(cand):
+                                active_bins.append(cand)
+                                break
                 except Exception:
                     pass
 
@@ -123,28 +188,38 @@ def _find_t3_antigravity_bin() -> Path | None:
                     continue
                 for name in bin_names:
                     cand = vdir / name
-                    if cand.is_file() and os.access(cand, os.X_OK):
+                    if _is_executable_file(cand):
                         try:
                             fallback_bins.append((cand.stat().st_mtime, cand))
                         except OSError:
                             pass
 
-    if fallback_bins:
-        fallback_bins.sort(key=lambda item: item[0], reverse=True)
-        return fallback_bins[0][1]
-    return None
+    fallback_bins.sort(key=lambda item: item[0], reverse=True)
+    ordered: list[Path] = []
+    seen: set[str] = set()
+    for cand in [*active_bins, *(item[1] for item in fallback_bins)]:
+        key = _resolved_key(cand)
+        if key not in seen:
+            seen.add(key)
+            ordered.append(cand)
+    return ordered
 
 
-def _find_t3_antigravity_usage_home() -> Path | None:
+def _find_t3_antigravity_bin() -> Path | None:
+    bins = _find_t3_antigravity_bins()
+    return bins[0] if bins else None
+
+
+def _find_t3_antigravity_usage_homes() -> list[Path]:
     providers_dir = T3_USERDATA_DIR / "providers" / "antigravity"
     if not providers_dir.is_dir():
-        return None
+        return []
 
     candidates: list[tuple[int, float, Path]] = []
     try:
         profile_dirs = list(providers_dir.iterdir())
     except OSError:
-        return None
+        return []
 
     for profile_dir in profile_dirs:
         if not profile_dir.is_dir():
@@ -166,102 +241,182 @@ def _find_t3_antigravity_usage_home() -> Path | None:
             except OSError:
                 pass
 
-    if candidates:
-        candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return candidates[0][2]
-    return None
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    ordered: list[Path] = []
+    seen: set[str] = set()
+    for _, _, usage_home in candidates:
+        key = _resolved_key(usage_home)
+        if key not in seen:
+            seen.add(key)
+            ordered.append(usage_home)
+    return ordered
+
+
+def _find_t3_antigravity_usage_home() -> Path | None:
+    homes = _find_t3_antigravity_usage_homes()
+    return homes[0] if homes else None
+
+
+def _has_t3_acp_only_profile() -> bool:
+    providers_dir = T3_USERDATA_DIR / "providers" / "antigravity"
+    if not providers_dir.is_dir():
+        return False
+    try:
+        profile_dirs = list(providers_dir.iterdir())
+    except OSError:
+        return False
+    for profile_dir in profile_dirs:
+        if profile_dir.is_dir() and (profile_dir / "antigravity-acp").is_dir():
+            return True
+    return False
+
+
+def _discover_antigravity_candidates() -> tuple[list[tuple[str, dict[str, str] | None, str, str]], list[str]]:
+    candidates: list[tuple[str, dict[str, str] | None, str, str]] = []
+    pre_failures: list[str] = []
+    seen: set[tuple[str, str | None]] = set()
+
+    def add_candidate(
+        cli_bin: str,
+        env: dict[str, str] | None,
+        source_label: str,
+        diag_label: str,
+    ) -> None:
+        home_key = _resolved_key(env["HOME"]) if env and "HOME" in env else None
+        key = (_resolved_key(cli_bin), home_key)
+        if key in seen:
+            return
+        seen.add(key)
+        candidates.append((cli_bin, env, source_label, diag_label))
+
+    override_raw = _configured_agy_bin()
+    if override_raw:
+        override_path = _resolve_override_bin(override_raw)
+        if override_path is not None:
+            add_candidate(str(override_path), None, "agy --print /usage (env)", "env override")
+        else:
+            pre_failures.append("env override: binary not found or not executable")
+
+    path_agy = shutil.which("agy")
+    if path_agy and _is_executable_file(Path(path_agy)):
+        add_candidate(path_agy, None, "agy --print /usage", "agy (PATH)")
+
+    local_idx = 0
+    for cand_path in [*(HOME.joinpath(*rel) for rel in _USER_AGY_REL_PATHS), *_SYSTEM_AGY_PATHS]:
+        if _is_executable_file(cand_path):
+            key = (_resolved_key(cand_path), None)
+            if key in seen:
+                continue
+            local_idx += 1
+            diag = "agy (local bin)" if local_idx == 1 else f"agy (local bin #{local_idx})"
+            add_candidate(str(cand_path), None, "agy --print /usage", diag)
+
+    t3_bins = _find_t3_antigravity_bins()
+    if t3_bins:
+        usage_homes = _find_t3_antigravity_usage_homes()
+        if not usage_homes:
+            if _has_t3_acp_only_profile():
+                pre_failures.append(
+                    "t3 antigravity: no usage-home profile found (antigravity-acp cannot be used directly)"
+                )
+            else:
+                pre_failures.append("t3 antigravity: no authenticated usage-home profile found")
+        else:
+            for bin_idx, t3_bin in enumerate(t3_bins, 1):
+                for prof_idx, usage_home in enumerate(usage_homes, 1):
+                    env = os.environ.copy()
+                    env["HOME"] = str(usage_home)
+                    if len(t3_bins) == 1 and len(usage_homes) == 1:
+                        diag = "t3 antigravity"
+                    elif len(t3_bins) == 1:
+                        diag = f"t3 antigravity (profile #{prof_idx})"
+                    else:
+                        diag = f"t3 antigravity #{bin_idx} (profile #{prof_idx})"
+                    add_candidate(str(t3_bin), env, "t3 antigravity --print /usage", diag)
+
+    return candidates, pre_failures
 
 
 def _antigravity_cli_candidates() -> list[tuple[str, dict[str, str] | None, str]]:
-    candidates: list[tuple[str, dict[str, str] | None, str]] = []
-
-    agy_bin = shutil.which("agy")
-    if not agy_bin:
-        local_agy = HOME / ".local" / "bin" / "agy"
-        if local_agy.is_file():
-            agy_bin = str(local_agy)
-    if agy_bin and os.path.exists(agy_bin):
-        candidates.append((agy_bin, None, "agy --print /usage"))
-
-    t3_bin = _find_t3_antigravity_bin()
-    if t3_bin is not None:
-        usage_home = _find_t3_antigravity_usage_home()
-        env: dict[str, str] | None = None
-        if usage_home is not None:
-            env = os.environ.copy()
-            env["HOME"] = str(usage_home)
-        candidates.append((str(t3_bin), env, "t3 antigravity --print /usage"))
-
-    return candidates
+    candidates, _ = _discover_antigravity_candidates()
+    return [(cli_bin, env, source_label) for cli_bin, env, source_label, _ in candidates]
 
 
-def _fetch_antigravity() -> dict[str, Any]:
-    candidates = _antigravity_cli_candidates()
-    if not candidates:
-        raise RuntimeError("agy CLI not installed")
+def _sanitize_cli_error(returncode: int, raw_output: str) -> str:
+    lowered = raw_output.lower()
+    if any(
+        marker in lowered
+        for marker in (
+            "authentication required",
+            "oauth",
+            "not logged in",
+            "please log in",
+            "login required",
+        )
+    ):
+        return f"exited {returncode} (authentication required)"
 
-    payload: dict[str, Any] | None = None
-    source = "agy --print /usage"
-    last_err: str | None = None
+    cleaned = _RE_URL.sub("[redacted]", raw_output)
+    cleaned = _RE_SECRET.sub("[redacted]", cleaned)
+    cleaned = _RE_PATH.sub("[path]", cleaned)
+    cleaned = " ".join(cleaned.split()).strip()
+    if not cleaned or cleaned.replace("[redacted]", "").replace("[path]", "").strip(" :,-.") == "":
+        return f"exited {returncode}"
+    return f"exited {returncode}: {cleaned[:80]}"
 
-    for cli_bin, env, cand_source in candidates:
-        try:
-            res = subprocess.run(
-                [cli_bin, "--print", "/usage", "--output-format", "json", "--log-file", "/dev/null"],
-                stdin=subprocess.DEVNULL,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=20,
-                check=False,
-            )
-        except (subprocess.TimeoutExpired, OSError) as exc:
-            last_err = str(exc)
-            continue
 
-        if res.returncode != 0:
-            err = (res.stderr or res.stdout or "").strip()[:200]
-            last_err = f"agy exited {res.returncode}: {err}"
-            continue
+def _parse_antigravity_groups(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    command = payload.get("command")
+    data = command.get("data") if isinstance(command, dict) else None
+    groups_raw = data.get("groups") if isinstance(data, dict) else None
+    if not isinstance(groups_raw, list):
+        return []
 
-        try:
-            parsed = json.loads(res.stdout)
-        except json.JSONDecodeError as exc:
-            last_err = f"agy returned invalid JSON: {exc}"
-            continue
-        if not isinstance(parsed, dict):
-            last_err = "agy returned unexpected JSON payload"
-            continue
-        payload = parsed
-        source = cand_source
-        break
-
-    if payload is None:
-        raise RuntimeError(last_err or "agy CLI failed")
-
-    groups_raw = ((payload.get("command") or {}).get("data") or {}).get("groups") or []
     groups: list[dict[str, Any]] = []
     for g in groups_raw:
+        if not isinstance(g, dict):
+            continue
         windows: list[dict[str, Any]] = []
-        for b in g.get("buckets") or []:
-            rem_frac = float(b.get("remaining_fraction", 1.0))
-            remaining_pct = round(max(0.0, min(100.0, rem_frac * 100.0)), 1)
-            used_pct = round(100.0 - remaining_pct, 1)
-            window_kind = b.get("window", "")
-            win_secs = 7 * 86400 if window_kind == "weekly" else (5 * 3600 if window_kind == "5h" else None)
-            reset_ts = _parse_iso(b.get("reset_time"))
-            windows.append(
-                {
-                    "id": b.get("id"),
-                    "label": "Weekly" if window_kind == "weekly" else ("5-hour" if window_kind == "5h" else b.get("name")),
-                    "window": window_kind,
-                    "usedPct": used_pct,
-                    "remainingPct": remaining_pct,
-                    "resetAt": datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat() if reset_ts else None,
-                    "resetsIn": _format_reset_in(reset_ts),
-                    "pace": _compute_pace(reset_ts, win_secs, used_pct),
-                }
-            )
+        buckets = g.get("buckets")
+        if isinstance(buckets, list):
+            for b in buckets:
+                if not isinstance(b, dict):
+                    continue
+                try:
+                    rem_frac = float(b.get("remaining_fraction", 1.0))
+                except (TypeError, ValueError):
+                    rem_frac = 1.0
+                if not math.isfinite(rem_frac):
+                    rem_frac = 1.0
+                remaining_pct = round(max(0.0, min(100.0, rem_frac * 100.0)), 1)
+                used_pct = round(100.0 - remaining_pct, 1)
+                window_kind = b.get("window", "")
+                win_secs = (
+                    7 * 86400
+                    if window_kind == "weekly"
+                    else (5 * 3600 if window_kind == "5h" else None)
+                )
+                reset_ts = _parse_iso(b.get("reset_time"))
+                windows.append(
+                    {
+                        "id": b.get("id"),
+                        "label": (
+                            "Weekly"
+                            if window_kind == "weekly"
+                            else ("5-hour" if window_kind == "5h" else b.get("name"))
+                        ),
+                        "window": window_kind,
+                        "usedPct": used_pct,
+                        "remainingPct": remaining_pct,
+                        "resetAt": (
+                            datetime.fromtimestamp(reset_ts, tz=timezone.utc).isoformat()
+                            if reset_ts
+                            else None
+                        ),
+                        "resetsIn": _format_reset_in(reset_ts),
+                        "pace": _compute_pace(reset_ts, win_secs, used_pct),
+                    }
+                )
         groups.append(
             {
                 "name": g.get("name", "Antigravity"),
@@ -269,14 +424,64 @@ def _fetch_antigravity() -> dict[str, Any]:
                 "windows": windows,
             }
         )
+    return groups
 
-    return {
-        "id": "antigravity",
-        "name": "Antigravity",
-        "plan": "Google Antigravity",
-        "source": source,
-        "groups": groups,
-    }
+
+def _fetch_antigravity() -> dict[str, Any]:
+    candidates, failures = _discover_antigravity_candidates()
+    if not candidates and not failures:
+        raise RuntimeError(
+            "Antigravity CLI not found (checked CCSERVER_AGY_BIN, PATH/standard bin paths, and T3 Code)"
+        )
+
+    for cli_bin, env, cand_source, diag_label in candidates:
+        try:
+            res = subprocess.run(
+                [cli_bin, "--print", "/usage", "--output-format", "json", "--log-file", "/dev/null"],
+                stdin=subprocess.DEVNULL,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=_AGY_CLI_TIMEOUT,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            failures.append(f"{diag_label}: timed out after {_AGY_CLI_TIMEOUT}s")
+            continue
+        except OSError as exc:
+            reason = exc.strerror or type(exc).__name__
+            failures.append(f"{diag_label}: exec failed ({reason})")
+            continue
+
+        if res.returncode != 0:
+            failures.append(
+                f"{diag_label}: {_sanitize_cli_error(res.returncode, res.stderr or res.stdout or '')}"
+            )
+            continue
+
+        try:
+            parsed = json.loads(res.stdout)
+        except json.JSONDecodeError:
+            failures.append(f"{diag_label}: invalid JSON output")
+            continue
+        if not isinstance(parsed, dict):
+            failures.append(f"{diag_label}: unexpected JSON payload")
+            continue
+
+        groups = _parse_antigravity_groups(parsed)
+        if not groups:
+            failures.append(f"{diag_label}: empty quota groups")
+            continue
+
+        return {
+            "id": "antigravity",
+            "name": "Antigravity",
+            "plan": "Google Antigravity",
+            "source": cand_source,
+            "groups": groups,
+        }
+
+    raise RuntimeError(f"Antigravity limits unavailable: {'; '.join(failures)}")
 
 
 def _fetch_codex() -> dict[str, Any]:

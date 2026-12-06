@@ -32,7 +32,7 @@ A lightweight, **strictly on-demand** telemetry dashboard for self-hosted AI cod
 | Panel | Data Source | Details |
 |---|---|---|
 | **Hero KPIs** | Cross-collector rollup | Merged PRs & merge rate, Sub-agents & orchestration leverage, API-equivalent spend & tokens, and correlated Cost / Merged PR |
-| **Provider Limits** | • **Antigravity**: `agy --print /usage --output-format json` (or T3 Code's bundled `antigravity` CLI)<br>• **Claude**: `~/.claude/.credentials.json` (`oauth/usage`)<br>• **Codex**: `~/.codex/auth.json` (`wham/usage`)<br>• **Cursor**: `~/.config/cursor/auth.json` (`GetCurrentPeriodUsage`) | Dedicated card per provider with health badge (`Healthy` / `Watch` / `Low` / `Depleted`), remaining capacity bars, reset countdowns, and vertical pace ticks. Claude also shows weekly limits for models when the API reports them. |
+| **Provider Limits** | • **Antigravity**: `CCSERVER_AGY_BIN` override → standalone `agy` (`PATH` & standard bin dirs) → T3 Code's bundled `antigravity` CLI across available `usage-home` profiles<br>• **Claude**: `~/.claude/.credentials.json` (`oauth/usage`)<br>• **Codex**: `~/.codex/auth.json` (`wham/usage`)<br>• **Cursor**: `~/.config/cursor/auth.json` (`GetCurrentPeriodUsage`) | Dedicated card per provider with health badge (`Healthy` / `Watch` / `Low` / `Depleted`), remaining capacity bars, reset countdowns, and vertical pace ticks. Claude also shows weekly limits for models when the API reports them. |
 | **Machine & Services** | `/proc/uptime`, `/proc/meminfo`, `df`, `systemctl --user` | Full-width 4-tile host strip: uptime & load averages, RAM usage, NVMe & projects storage, and `systemd --user` service status |
 | **PR Growth** | `gh api graphql` + local SQLite cache (`data/pr_cache.sqlite`) | Cross-repo Created / Merged / Closed / Open PRs, Cumulative vs Daily chart, and an Open PR triage list with **Needs Attention** filter (merge conflicts & failing CI) |
 | **Orchestration** | Read-only SQLite (`~/.t3/userdata/statev2.sqlite?mode=ro`) | Daily Bars / Trend chart (auto-trimming empty leading days), 4-stat summary strip, active runs, and provider thread share bar |
@@ -149,6 +149,7 @@ All settings are optional environment variables:
 | `CCSERVER_PORT` | `2300` | Listen port |
 | `CCSERVER_GITHUB_AUTHOR` | Auto-detected via `gh api user` | GitHub username for cross-repo PR metrics |
 | `CCSERVER_DATA_DIR` | `./data` | Directory for cached snapshots and PR SQLite cache |
+| `CCSERVER_AGY_BIN` | Auto-discovered | Explicit path or command name for the Antigravity CLI; falls back to standalone `agy` on `PATH`/standard bin dirs, then T3 Code's bundled `antigravity` across available `usage-home` profiles |
 | `T3_USERDATA_DIR` | `~/.t3/userdata` | Path to T3 Code userdata directory |
 
 ---
