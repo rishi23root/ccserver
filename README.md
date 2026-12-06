@@ -32,7 +32,7 @@ A lightweight, **strictly on-demand** telemetry dashboard for self-hosted AI cod
 | Panel | Data Source | Details |
 |---|---|---|
 | **Hero KPIs** | Cross-collector rollup | Merged PRs & merge rate, Sub-agents & orchestration leverage, API-equivalent spend & tokens, and correlated Cost / Merged PR |
-| **Provider Limits** | • **Antigravity**: `agy --print /usage --output-format json`<br>• **Claude**: `~/.claude/.credentials.json` (`oauth/usage`)<br>• **Codex**: `~/.codex/auth.json` (`wham/usage`)<br>• **Cursor**: `~/.config/cursor/auth.json` (`GetCurrentPeriodUsage`) | Dedicated card per provider with health badge (`Healthy` / `Watch` / `Low` / `Depleted`), remaining capacity bars, reset countdowns, and vertical pace ticks. Claude also shows weekly limits for models when the API reports them. |
+| **Provider Limits** | • **Antigravity**: `agy --print /usage --output-format json` (or T3 Code's bundled `antigravity` CLI)<br>• **Claude**: `~/.claude/.credentials.json` (`oauth/usage`)<br>• **Codex**: `~/.codex/auth.json` (`wham/usage`)<br>• **Cursor**: `~/.config/cursor/auth.json` (`GetCurrentPeriodUsage`) | Dedicated card per provider with health badge (`Healthy` / `Watch` / `Low` / `Depleted`), remaining capacity bars, reset countdowns, and vertical pace ticks. Claude also shows weekly limits for models when the API reports them. |
 | **Machine & Services** | `/proc/uptime`, `/proc/meminfo`, `df`, `systemctl --user` | Full-width 4-tile host strip: uptime & load averages, RAM usage, NVMe & projects storage, and `systemd --user` service status |
 | **PR Growth** | `gh api graphql` + local SQLite cache (`data/pr_cache.sqlite`) | Cross-repo Created / Merged / Closed / Open PRs, Cumulative vs Daily chart, and an Open PR triage list with **Needs Attention** filter (merge conflicts & failing CI) |
 | **Orchestration** | Read-only SQLite (`~/.t3/userdata/statev2.sqlite?mode=ro`) | Daily Bars / Trend chart (auto-trimming empty leading days), 4-stat summary strip, active runs, and provider thread share bar |
@@ -59,7 +59,7 @@ A missing tool only affects its own panels; the server still starts and the rest
 | [`ccusage`](https://github.com/ryoppippi/ccusage) | **Required** for the spend panels | API-Eq Spend, Cost / Merged PR, Spend & Tokens, Top Models, Breakdown. Cursor spend needs it too, although that data comes from T3 Code's cache |
 | [`gh`](https://cli.github.com/), signed in | For pull request data | PRs Merged, PR Growth, Cost / Merged PR |
 | [T3 Code](https://github.com/pingdotgg/t3code) | Optional | Sub-agents, Orchestration, Cursor spend in the spend panels |
-| [`agy`](https://antigravity.google/docs/getting-started?tab=cli) 1.1.11 or newer | Optional | Antigravity card in Provider Limits |
+| [`agy`](https://antigravity.google/docs/getting-started?tab=cli) 1.1.11 or newer | Optional | Antigravity card in Provider Limits (not needed if T3 Code already has Antigravity set up) |
 | [Claude Code](https://code.claude.com/docs/en/setup), signed in | Optional | Claude card in Provider Limits |
 | [Codex CLI](https://github.com/openai/codex), signed in | Optional | Codex card in Provider Limits |
 | [Cursor CLI](https://cursor.com/cli), signed in | Optional | Cursor card in Provider Limits |
