@@ -12,6 +12,7 @@ const state = {
   highlightedEl: null,
   activeAlertBtn: null,
   risksOpen: false,
+  notifOpen: false,
   data: {
     system: null,
     limits: null,
@@ -188,7 +189,7 @@ function highlightElement(el, level = "medium", btn = null) {
 }
 
 document.addEventListener("click", (e) => {
-  if (state.highlightedEl && !e.target.closest(".risk-btn") && !state.highlightedEl.contains(e.target)) {
+  if (state.highlightedEl && !e.target.closest(".risk-btn, .notif-item") && !state.highlightedEl.contains(e.target)) {
     clearHighlight();
   }
 });
@@ -196,6 +197,7 @@ document.addEventListener("click", (e) => {
 // Clickable top risk notifications
 const PHONE_MQ = window.matchMedia("(max-width: 720px)");
 PHONE_MQ.addEventListener("change", () => {
+  if (state.notifOpen) setNotifOpen(false);
   if (state.data.system || state.data.limits) renderRisks();
 });
 function renderRisks() {
@@ -208,6 +210,7 @@ function renderRisks() {
     ...(state.data.prs?.data?.risks || []),
   ];
   dot.classList.toggle("warn", risks.length > 0);
+  renderNotifications(risks);
   if (!risks.length) {
     banner.classList.add("hidden");
     banner.innerHTML = "";
@@ -260,21 +263,78 @@ function renderRisks() {
         tg.setAttribute("aria-expanded", "false");
         tg.focus({ preventScroll: true });
       }
-      if (target === "prs:attention") {
-        state.prFilter = "attention";
-        if (state.data.prs) renderPrs(state.data.prs);
-        highlightElement(document.getElementById("prs-open-list"), level, btn);
-      } else if (target.startsWith("limits:")) {
-        const prov = target.split(":")[1];
-        highlightElement(document.getElementById(`quota-${prov}`) || document.getElementById("panel-limits"), level, btn);
-      } else if (target === "sessions") {
-        highlightElement(document.getElementById("panel-sessions"), level, btn);
-      } else {
-        highlightElement(document.getElementById("panel-system"), level, btn);
-      }
+      jumpToRisk(target, level, btn);
     });
   });
 }
+
+// Desktop notification bell + popover (phones keep the collapsible banner above)
+function jumpToRisk(target, level, btn) {
+  if (target === "prs:attention") {
+    state.prFilter = "attention";
+    if (state.data.prs) renderPrs(state.data.prs);
+    highlightElement(document.getElementById("prs-open-list"), level, btn);
+  } else if (target.startsWith("limits:")) {
+    const prov = target.split(":")[1];
+    highlightElement(document.getElementById(`quota-${prov}`) || document.getElementById("panel-limits"), level, btn);
+  } else if (target === "sessions") {
+    highlightElement(document.getElementById("panel-sessions"), level, btn);
+  } else {
+    highlightElement(document.getElementById("panel-system"), level, btn);
+  }
+}
+
+function setNotifOpen(open) {
+  state.notifOpen = open;
+  document.getElementById("notif-popover").classList.toggle("hidden", !open);
+  document.getElementById("notif-btn").setAttribute("aria-expanded", String(open));
+}
+
+function renderNotifications(risks) {
+  const btn = document.getElementById("notif-btn");
+  const badge = document.getElementById("notif-badge");
+  const pop = document.getElementById("notif-popover");
+  const sorted = [...risks].sort((a, b) => (b.level === "high") - (a.level === "high"));
+  const highCount = sorted.filter((r) => r.level === "high").length;
+  btn.classList.toggle("has-alerts", sorted.length > 0);
+  btn.classList.toggle("has-high", highCount > 0);
+  const label = sorted.length ? `${sorted.length} notification${sorted.length === 1 ? "" : "s"}` : "Notifications — all clear";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  badge.textContent = sorted.length > 99 ? "99+" : String(sorted.length);
+  badge.classList.toggle("hidden", !sorted.length);
+  pop.innerHTML =
+    `<div class="notif-head"><strong>Notifications</strong><span>${sorted.length ? `${sorted.length} active` : ""}</span></div>` +
+    (sorted.length
+      ? `<div class="notif-list">` +
+        sorted
+          .map(
+            (r) =>
+              `<button type="button" class="notif-item ${r.level === "high" ? "high" : ""}" data-target="${esc(r.target || "")}" data-level="${esc(r.level || "medium")}">
+                <span class="risk-dot ${r.level === "high" ? "high" : ""}" aria-hidden="true"></span>
+                <span class="notif-body"><span class="notif-meta">${r.level === "high" ? "High" : "Warning"} · ${esc(r.source)}</span><span class="notif-msg">${esc(r.message)}</span></span>
+                <span class="risk-arrow" aria-hidden="true">↗</span>
+              </button>`
+          )
+          .join("") +
+        `</div>`
+      : `<div class="notif-empty">All clear</div>`);
+  pop.querySelectorAll(".notif-item").forEach((item) => {
+    item.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setNotifOpen(false);
+      jumpToRisk(item.dataset.target || "", item.dataset.level || "medium", null);
+    });
+  });
+}
+
+document.getElementById("notif-btn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  setNotifOpen(!state.notifOpen);
+});
+document.addEventListener("click", (e) => {
+  if (state.notifOpen && !e.target.closest("#notif-wrap")) setNotifOpen(false);
+});
 
 // 1. Machine & Services (uptime in topbar + compact 3-row stack to the left of Provider Limits)
 function renderSystem(res) {
@@ -974,9 +1034,14 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "t") {
     document.getElementById("theme-toggle").click();
   } else if (e.key === "Escape") {
+    if (state.notifOpen) {
+      setNotifOpen(false);
+      document.getElementById("notif-btn").focus({ preventScroll: true });
+    }
     clearHighlight();
   }
 });
 
 initTheme();
+renderNotifications([]);
 loadAll(false);

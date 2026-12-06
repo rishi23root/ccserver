@@ -270,6 +270,87 @@ html, body {
 /* Summary toggle: phones only */
 .risks-toggle { display: none; }
 
+/* Desktop: alerts live in the top-bar bell popover, not an inline pill wall */
+@media (min-width: 721px) {
+  .risks-banner { display: none !important; }
+}
+
+/* Top-bar notification bell + popover (desktop) */
+.notif-wrap { position: relative; display: inline-flex; }
+.notif-btn { position: relative; }
+.notif-btn:not(.has-alerts) { color: var(--ink-3); }
+.notif-btn.has-alerts { color: var(--amber); }
+.notif-btn.has-high { color: var(--danger); border-color: rgba(198, 63, 54, 0.46); }
+.notif-btn[aria-expanded="true"] { background: var(--card-alt); border-color: var(--hairline-strong); }
+.notif-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--amber);
+  color: #fff;
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.notif-btn.has-high .notif-badge { background: var(--danger); }
+.notif-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  background: var(--card);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+[data-theme="dark"] .notif-popover {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+.notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  color: var(--ink);
+  border-bottom: 1px solid var(--hairline);
+}
+.notif-head span { color: var(--ink-3); font-size: 11.5px; }
+.notif-list { max-height: min(60vh, 380px); overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  font-family: var(--sans);
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 8px 9px;
+  cursor: pointer;
+}
+.notif-item:hover, .notif-item:focus-visible { background: var(--amber-bg); border-color: rgba(184, 122, 36, 0.42); outline: none; }
+.notif-item.high:hover, .notif-item.high:focus-visible { background: var(--danger-bg); border-color: rgba(198, 63, 54, 0.46); }
+.notif-item .risk-dot { margin-top: 5px; }
+.notif-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.notif-meta { font-size: 11px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.03em; }
+.notif-item.high .notif-meta { color: var(--danger); }
+.notif-msg { font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.notif-empty { padding: 22px 12px; text-align: center; font-size: 13px; color: var(--ink-3); }
+
 .risk-btn {
   display: inline-flex;
   align-items: center;
@@ -1081,7 +1162,8 @@ html, body {
 
 /* ---------- Phone layout (720px and under) ---------- */
 @media (max-width: 720px) {
-  /* Alerts: one short summary row that opens to the full list */
+  /* Alerts: one short summary row that opens to the full list; bell is desktop only */
+  .notif-wrap { display: none; }
   .risks-toggle {
     display: flex;
     align-items: center;

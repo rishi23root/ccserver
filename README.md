@@ -40,8 +40,8 @@ A lightweight, **strictly on-demand** telemetry dashboard for self-hosted AI cod
 
 ### Shortcuts & Interactions
 
-- **Clickable Alert Pills**: Click any top alert (low quota, merge conflicts, failing CI) to scroll to and highlight the exact card or PR list.
-- **Keyboard Shortcuts**: `r` refreshes all panels, `t` toggles light/dark theme, `Esc` clears an active highlight.
+- **Clickable Notifications**: On desktop, open the top-bar notification bell popover (or the collapsible alert bar on mobile) and click any alert (low quota, merge conflicts, failing CI) to scroll to and highlight the exact card or PR list.
+- **Keyboard Shortcuts**: `r` refreshes all panels, `t` toggles light/dark theme, `Esc` closes the notification popover and clears an active highlight.
 
 ---
 
