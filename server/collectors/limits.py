@@ -498,10 +498,36 @@ def _fetch_antigravity() -> dict[str, Any]:
     raise RuntimeError(f"Antigravity limits unavailable: {'; '.join(failures)}")
 
 
-def _fetch_codex() -> dict[str, Any]:
-    if not CODEX_AUTH_PATH.exists():
+def _codex_auth_paths() -> list[Path]:
+    """Return configured Codex auth files, preferring T3's selected homes."""
+    settings_path = T3_USERDATA_DIR / "settings.json"
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        homes = []
+        for entry in settings.values() if isinstance(settings, dict) else []:
+            if isinstance(entry, dict) and isinstance(entry.get("homePath"), str):
+                home = Path(entry["homePath"]).expanduser()
+                if home.name.startswith(".codex") and (home / "auth.json").is_file():
+                    homes.append(home / "auth.json")
+        if homes:
+            return list(dict.fromkeys(homes))
+    except (OSError, ValueError):
+        pass
+
+    pattern = re.compile(r"^\.codex(?:[-_]\d+)?$")
+    homes = [p / "auth.json" for p in HOME.iterdir()
+             if p.is_dir() and pattern.fullmatch(p.name) and (p / "auth.json").is_file()]
+    homes.sort(key=lambda p: (p.parent.name != ".codex", int(re.search(r"\d+$", p.parent.name).group())
+                              if re.search(r"\d+$", p.parent.name) else 1))
+    if homes:
+        return homes
+    return [CODEX_AUTH_PATH]
+
+
+def _fetch_codex(auth_path: Path = CODEX_AUTH_PATH) -> dict[str, Any]:
+    if not auth_path.exists():
         raise RuntimeError("Codex auth not found")
-    auth = json.loads(CODEX_AUTH_PATH.read_text(encoding="utf-8"))
+    auth = json.loads(auth_path.read_text(encoding="utf-8"))
     tokens = auth.get("tokens") or {}
     access_token = tokens.get("access_token")
     if not access_token:
@@ -566,7 +592,7 @@ def _fetch_codex() -> dict[str, Any]:
     return {
         "id": "codex",
         "name": "Codex",
-        "plan": f"ChatGPT {plan_type}",
+        "plan": f"ChatGPT {plan_type}" + (f" · …{str(tokens.get('account_id'))[-4:]}" if tokens.get("account_id") else ""),
         "source": "wham/usage",
         "allowed": rl.get("allowed", True),
         "limitReached": rl.get("limit_reached", False),
@@ -770,16 +796,34 @@ def _fetch_cursor() -> dict[str, Any]:
 
 
 def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[str, Any]:
+    codex_specs = []
+    seen_accounts: set[str] = set()
+    for auth_path in _codex_auth_paths():
+        try:
+            auth = json.loads(auth_path.read_text(encoding="utf-8"))
+            account_id = str((auth.get("tokens") or {}).get("account_id") or "")
+        except (OSError, ValueError, AttributeError):
+            account_id = ""
+        if account_id and account_id in seen_accounts:
+            continue
+        if account_id:
+            seen_accounts.add(account_id)
+        index = len(codex_specs) + 1
+        card_id = "codex" if index == 1 else f"codex-{index}"
+        codex_specs.append((f"limits:{card_id}", lambda path=auth_path, cid=card_id: _fetch_codex(path) | {"id": cid}, TTL_LIMITS_CODEX, 60.0, card_id))
     specs = [
         ("limits:antigravity", _fetch_antigravity, TTL_LIMITS_AGY, 60.0),
-        ("limits:codex", _fetch_codex, TTL_LIMITS_CODEX, 60.0),
         ("limits:claude", _fetch_claude, TTL_LIMITS_CLAUDE, 180.0),
         ("limits:cursor", _fetch_cursor, TTL_LIMITS_CURSOR, 30.0),
     ]
 
     results: dict[str, dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4 + len(codex_specs)) as pool:
         futs = {
+            pool.submit(cache.get, key, fn, ttl, force_refresh, True, min_bo, 900.0): name
+            for key, fn, ttl, min_bo, name in codex_specs
+        }
+        futs.update({
             pool.submit(
                 cache.get,
                 key,
@@ -791,13 +835,13 @@ def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[st
                 900.0,
             ): key.split(":", 1)[1]
             for key, fn, ttl, min_bo in specs
-        }
+        })
         for fut, name in futs.items():
             results[name] = fut.result()
 
     providers: list[dict[str, Any]] = []
     risks: list[dict[str, str]] = []
-    for name in ("antigravity", "codex", "claude", "cursor"):
+    for name in ("antigravity", *[s[4] for s in codex_specs], "claude", "cursor"):
         entry = results[name]
         item = {
             "id": name,
