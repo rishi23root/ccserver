@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -447,8 +448,15 @@ class AntigravityDiscoveryFallbackTests(unittest.TestCase):
         self.assertEqual(result["groups"][0]["name"], "Older Bin + Older Profile")
 
 
-if __name__ == "__main__":
-    unittest.main()
+class _UsageResp:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return json.dumps({"rate_limit": {}, "plan_type": "plus"}).encode()
 
 
 class CodexMultiAccountTests(unittest.TestCase):
@@ -457,8 +465,15 @@ class CodexMultiAccountTests(unittest.TestCase):
         self.home = Path(self._tmp.name)
         self.userdata = self.home / ".t3" / "userdata"
         self.userdata.mkdir(parents=True)
-        self.patches = [mock.patch.object(limits, "HOME", self.home),
-                        mock.patch.object(limits, "T3_USERDATA_DIR", self.userdata)]
+        self.patches = [
+            mock.patch.object(limits, "HOME", self.home),
+            mock.patch.object(limits, "T3_USERDATA_DIR", self.userdata),
+            mock.patch.object(limits, "CODEX_AUTH_PATH", self.home / ".codex" / "auth.json"),
+            # Keep the other providers off the network and off the real home.
+            mock.patch.object(limits, "_fetch_antigravity", side_effect=RuntimeError("stub")),
+            mock.patch.object(limits, "_fetch_claude", side_effect=RuntimeError("stub")),
+            mock.patch.object(limits, "_fetch_cursor", side_effect=RuntimeError("stub")),
+        ]
         for patcher in self.patches:
             patcher.start()
 
@@ -471,49 +486,70 @@ class CodexMultiAccountTests(unittest.TestCase):
         home = self.home / folder
         home.mkdir(parents=True, exist_ok=True)
         path = home / "auth.json"
-        path.write_text(json.dumps({"tokens": {"access_token": "secret-token", "account_id": account_id}}), encoding="utf-8")
+        path.write_text(
+            json.dumps({"tokens": {"access_token": "secret-token", "account_id": account_id}}),
+            encoding="utf-8",
+        )
         return path
 
-    def test_scan_and_independent_errors(self) -> None:
+    def write_t3_settings(self, *homes: Path) -> None:
+        instances = {"codex": {"driver": "codex", "config": {}}}
+        for i, home in enumerate(homes, start=2):
+            instances[f"codex_{i}"] = {"driver": "codex", "config": {"homePath": str(home)}}
+        (self.userdata / "settings.json").write_text(
+            json.dumps({"providerInstances": instances}), encoding="utf-8"
+        )
+
+    def codex_cards(self, urlopen) -> list[dict]:
+        with mock.patch.object(limits.urllib.request, "urlopen", side_effect=urlopen):
+            result = limits.collect_limits(limits.OnDemandCache())
+        self.assertNotIn("secret-token", json.dumps(result))
+        self.assertNotIn("access_token", json.dumps(result))
+        return [p for p in result["providers"] if p["id"].startswith("codex")]
+
+    def test_scan_ignores_other_folders_and_errors_stay_per_card(self) -> None:
         self.add_account(".codex", "acct1")
         self.add_account(".codex-2", "acct2")
         self.add_account(".codex_3", "acct3")
         (self.home / ".codex-backup").mkdir()
-        (self.home / ".codexfoo").mkdir()
+        self.add_account(".codexfoo", "acctfoo")
+        (self.home / ".codex-4").mkdir()  # no auth.json
 
         def fake_urlopen(req, timeout):
-            account = req.get_header("ChatGPT-account-id")
-            if account == "acct2":
+            if req.get_header("Chatgpt-account-id") == "acct2":
                 raise limits.urllib.error.HTTPError(req.full_url, 429, "rate", {"Retry-After": "60"}, None)
-            payload = {"rate_limit": {}, "plan_type": "Plus"}
-            class Resp:
-                def __enter__(self): return self
-                def __exit__(self, *args): return False
-                def read(self): return json.dumps(payload).encode()
-            return Resp()
+            return _UsageResp()
 
-        with mock.patch.object(limits.urllib.request, "urlopen", side_effect=fake_urlopen):
-            result = limits.collect_limits(limits.OnDemandCache())
-        cards = [p for p in result["providers"] if p["id"].startswith("codex")]
-        self.assertEqual([p["id"] for p in cards], ["codex", "codex-2", "codex-3"])
-        self.assertTrue(cards[0]["ok"] and not cards[1]["ok"] and cards[2]["ok"])
-        self.assertTrue(all(__import__("re").fullmatch(r"codex(?:-\d+)?", p["id"]) for p in cards))
-        self.assertNotIn("access_token", json.dumps(result))
+        cards = self.codex_cards(fake_urlopen)
+        self.assertEqual([c["id"] for c in cards], ["codex", "codex-2", "codex-3"])
+        self.assertEqual([c["ok"] for c in cards], [True, False, True])
+        self.assertTrue(all(re.fullmatch(r"codex(-\d+)?", c["id"]) for c in cards))
+        self.assertIn("…cct3", cards[2]["data"]["plan"])
 
-    def test_dedup_and_t3_preference(self) -> None:
-        primary = self.add_account(".codex", "same")
-        secondary = self.add_account(".codex-2", "same")
-        preferred = self.home / ".codex-9"
-        preferred.mkdir()
-        (preferred / "auth.json").write_text(json.dumps({"tokens": {"access_token": "hidden", "account_id": "chosen"}}), encoding="utf-8")
-        (self.userdata / "settings.json").write_text(json.dumps({"one": {"homePath": str(preferred)}}), encoding="utf-8")
-        self.assertEqual(limits._codex_auth_paths(), [preferred / "auth.json"])
-        (self.userdata / "settings.json").write_text(json.dumps({"one": {"homePath": str(primary.parent)}, "two": {"homePath": str(secondary.parent)}}), encoding="utf-8")
-        self.assertEqual(limits._codex_auth_paths(), [primary, secondary])
-        class Resp:
-            def __enter__(self): return self
-            def __exit__(self, *args): return False
-            def read(self): return json.dumps({"rate_limit": {}, "plan_type": "Plus"}).encode()
-        with mock.patch.object(limits.urllib.request, "urlopen", return_value=Resp()):
-            cards = limits.collect_limits(limits.OnDemandCache())["providers"]
-        self.assertEqual(len([p for p in cards if p["id"].startswith("codex")]), 1)
+    def test_t3_homes_are_added_to_default_home(self) -> None:
+        default = self.add_account(".codex", "acct1")
+        work = self.add_account("accounts/.codex-7", "acct7")
+        self.write_t3_settings(work.parent)
+        self.assertEqual(limits._codex_auth_paths(), [default, work])
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["id"] for c in cards], ["codex", "codex-7"])
+
+    def test_card_ids_follow_folder_not_position(self) -> None:
+        self.add_account(".codex-3", "acct3")
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["id"] for c in cards], ["codex-3"])
+
+    def test_same_account_in_two_homes_is_one_card(self) -> None:
+        self.add_account(".codex", "same")
+        self.add_account(".codex-2", "same")
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["id"] for c in cards], ["codex"])
+
+    def test_no_codex_home_keeps_single_codex_card(self) -> None:
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["id"] for c in cards], ["codex"])
+        self.assertFalse(cards[0]["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

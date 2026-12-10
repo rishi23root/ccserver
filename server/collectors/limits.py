@@ -498,30 +498,52 @@ def _fetch_antigravity() -> dict[str, Any]:
     raise RuntimeError(f"Antigravity limits unavailable: {'; '.join(failures)}")
 
 
-def _codex_auth_paths() -> list[Path]:
-    """Return configured Codex auth files, preferring T3's selected homes."""
-    settings_path = T3_USERDATA_DIR / "settings.json"
-    try:
-        settings = json.loads(settings_path.read_text(encoding="utf-8"))
-        homes = []
-        for entry in settings.values() if isinstance(settings, dict) else []:
-            if isinstance(entry, dict) and isinstance(entry.get("homePath"), str):
-                home = Path(entry["homePath"]).expanduser()
-                if home.name.startswith(".codex") and (home / "auth.json").is_file():
-                    homes.append(home / "auth.json")
-        if homes:
-            return list(dict.fromkeys(homes))
-    except (OSError, ValueError):
-        pass
+_CODEX_HOME_RE = re.compile(r"^\.codex(?:[-_](\d+))?$")
 
-    pattern = re.compile(r"^\.codex(?:[-_]\d+)?$")
-    homes = [p / "auth.json" for p in HOME.iterdir()
-             if p.is_dir() and pattern.fullmatch(p.name) and (p / "auth.json").is_file()]
-    homes.sort(key=lambda p: (p.parent.name != ".codex", int(re.search(r"\d+$", p.parent.name).group())
-                              if re.search(r"\d+$", p.parent.name) else 1))
-    if homes:
-        return homes
-    return [CODEX_AUTH_PATH]
+
+def _t3_codex_homes() -> list[Path]:
+    """Codex homes T3 has configured (providerInstances.<id>.config.homePath)."""
+    try:
+        settings = json.loads((T3_USERDATA_DIR / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    instances = settings.get("providerInstances") if isinstance(settings, dict) else None
+    homes: list[Path] = []
+    for inst in (instances or {}).values() if isinstance(instances, dict) else []:
+        config = inst.get("config") if isinstance(inst, dict) else None
+        home = config.get("homePath") if isinstance(config, dict) else None
+        if isinstance(home, str) and Path(home).expanduser().name.startswith(".codex"):
+            homes.append(Path(home).expanduser())
+    return homes
+
+
+def _codex_card_id(home: Path) -> str:
+    m = _CODEX_HOME_RE.fullmatch(home.name)
+    if m:
+        return f"codex-{m.group(1)}" if m.group(1) and m.group(1) != "1" else "codex"
+    return "codex-" + re.sub(r"[^a-z0-9]+", "-", home.name.lstrip(".").lower()).removeprefix("codex-")
+
+
+def _codex_auth_paths() -> list[Path]:
+    """Codex auth files: the default home, numbered ~/.codex-N homes, and T3-configured homes.
+
+    T3's default Codex instance has no homePath (it uses ~/.codex), so homes from
+    T3 settings are added to the scan rather than replacing it.
+    """
+    homes: list[Path] = [HOME / ".codex"]
+    try:
+        homes += [p for p in HOME.iterdir() if p.is_dir() and _CODEX_HOME_RE.fullmatch(p.name)]
+    except OSError:
+        pass
+    homes += _t3_codex_homes()
+    found = [h / "auth.json" for h in dict.fromkeys(homes) if (h / "auth.json").is_file()]
+
+    def order(path: Path) -> tuple[int, int, str]:
+        m = _CODEX_HOME_RE.fullmatch(path.parent.name)
+        return (0, int(m.group(1) or 1), "") if m else (1, 0, path.parent.name)
+
+    found.sort(key=order)
+    return found or [CODEX_AUTH_PATH]
 
 
 def _fetch_codex(auth_path: Path = CODEX_AUTH_PATH) -> dict[str, Any]:
@@ -808,9 +830,18 @@ def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[st
             continue
         if account_id:
             seen_accounts.add(account_id)
-        index = len(codex_specs) + 1
-        card_id = "codex" if index == 1 else f"codex-{index}"
-        codex_specs.append((f"limits:{card_id}", lambda path=auth_path, cid=card_id: _fetch_codex(path) | {"id": cid}, TTL_LIMITS_CODEX, 60.0, card_id))
+        card_id = _codex_card_id(auth_path.parent)
+        if any(spec[4] == card_id for spec in codex_specs):
+            continue
+        codex_specs.append(
+            (
+                f"limits:{card_id}",
+                lambda path=auth_path, cid=card_id: _fetch_codex(path) | {"id": cid},
+                TTL_LIMITS_CODEX,
+                60.0,
+                card_id,
+            )
+        )
     specs = [
         ("limits:antigravity", _fetch_antigravity, TTL_LIMITS_AGY, 60.0),
         ("limits:claude", _fetch_claude, TTL_LIMITS_CLAUDE, 180.0),
