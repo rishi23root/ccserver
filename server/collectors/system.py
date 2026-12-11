@@ -131,6 +131,32 @@ def _read_tailscale() -> dict[str, Any]:
         return {"connected": False}
 
 
+_CPU_ZONE_PREFERENCE = ("x86_pkg_temp", "TCPU", "cpu-thermal", "cpu_thermal", "k10temp", "coretemp")
+
+
+def _read_cpu_temp() -> float | None:
+    """CPU temperature in °C from sysfs thermal zones, or None when the host exposes none.
+
+    Read only when the system snapshot is collected (page load / Refresh); nothing polls it.
+    """
+    zones: dict[str, float] = {}
+    for zone in sorted(Path("/sys/class/thermal").glob("thermal_zone*")):
+        try:
+            kind = (zone / "type").read_text(encoding="utf-8").strip()
+            milli = int((zone / "temp").read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            continue
+        if 0 < milli < 150_000:
+            zones.setdefault(kind, milli / 1000.0)
+    for kind in _CPU_ZONE_PREFERENCE:
+        if kind in zones:
+            return round(zones[kind], 1)
+    for kind, temp in zones.items():
+        if "cpu" in kind.lower():
+            return round(temp, 1)
+    return None
+
+
 def collect_system() -> dict[str, Any]:
     uptime_secs, uptime_human = _read_uptime()
     boot_ts = time.time() - uptime_secs
@@ -187,6 +213,7 @@ def collect_system() -> dict[str, Any]:
         "uptimeHuman": uptime_human,
         "bootedAt": datetime.fromtimestamp(boot_ts, tz=timezone.utc).isoformat(),
         "cpuCores": cores,
+        "cpuTempC": _read_cpu_temp(),
         "load": {
             "m1": round(load1, 2),
             "m5": round(load5, 2),

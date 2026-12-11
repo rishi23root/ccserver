@@ -298,7 +298,9 @@ function renderSystem(res) {
     uptimeEl.innerHTML = `up <strong>${esc(d.uptimeHuman)}</strong> · load ${d.load.m1}`;
     uptimeEl.title = `${d.hostname} · 1m ${d.load.m1} · 5m ${d.load.m5} · 15m ${d.load.m15}`;
   }
-  meta.textContent = `${d.hostname} · ${d.cpuCores}c`;
+  meta.textContent =
+    d.cpuTempC != null ? `${d.hostname} · ${Math.round(d.cpuTempC)}°C` : `${d.hostname} · ${d.cpuCores} cores`;
+  meta.title = `${d.cpuCores} CPU cores` + (d.cpuTempC != null ? ` · CPU ${d.cpuTempC}°C at last refresh` : "");
 
   const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "";
   const pctCls = (p) => (p >= 90 ? "high" : p >= 75 ? "warn" : "");
