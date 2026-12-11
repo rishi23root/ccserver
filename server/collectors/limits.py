@@ -881,7 +881,7 @@ def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[st
                 number = cid.removeprefix("codex").lstrip("-") or "1"
                 results[cid] = {**results[cid], "data": {**data, "name": f"Codex ({number})"}}
 
-    for name in ("antigravity", *codex_ids, "claude", "cursor"):
+    for name in (*codex_ids, "antigravity", "claude", "cursor"):
         entry = results[name]
         item = {
             "id": name,

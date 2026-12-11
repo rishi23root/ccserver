@@ -362,10 +362,36 @@ function accountLabel(id) {
   return m ? `${m[1]} (${m[2]})` : String(id || "");
 }
 
+// Masonry: make each card span as many 1px grid rows as it is tall (plus the gap).
+const LIMITS_ROW_GAP = 10;
+let limitsResizeObserver = null;
+
+function layoutLimits() {
+  const body = document.getElementById("limits-body");
+  if (!body) return;
+  for (const card of body.children) {
+    const span = Math.ceil(card.getBoundingClientRect().height) + LIMITS_ROW_GAP;
+    if (card.dataset.span !== String(span)) {
+      card.dataset.span = String(span);
+      card.style.gridRow = `span ${span}`;
+    }
+  }
+}
+
+function watchLimitsLayout() {
+  const body = document.getElementById("limits-body");
+  layoutLimits();
+  if (typeof ResizeObserver === "undefined") return;
+  limitsResizeObserver?.disconnect();
+  limitsResizeObserver = new ResizeObserver(layoutLimits);
+  for (const card of body.children) limitsResizeObserver.observe(card);
+}
+
 function renderLimits(res) {
   const body = document.getElementById("limits-body");
   if (!res?.ok || !res.data) {
     body.innerHTML = `<div class="muted-note warn">Failed to load limits: ${esc(res?.error || "unknown")}</div>`;
+    watchLimitsLayout();
     return;
   }
 
@@ -457,6 +483,7 @@ function renderLimits(res) {
         </article>`;
     })
     .join("");
+  watchLimitsLayout();
 }
 
 // 3. PR Growth + Hero Card #1

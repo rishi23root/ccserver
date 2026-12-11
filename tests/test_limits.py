@@ -526,6 +526,15 @@ class CodexMultiAccountTests(unittest.TestCase):
         self.assertTrue(all(re.fullmatch(r"codex(-\d+)?", c["id"]) for c in cards))
         self.assertEqual([c["data"]["name"] for c in cards if c["data"]], ["Codex (1)", "Codex (3)"])
 
+    def test_codex_cards_come_first(self) -> None:
+        self.add_account(".codex", "acct1")
+        self.add_account(".codex-2", "acct2")
+        with mock.patch.object(limits.urllib.request, "urlopen", side_effect=lambda req, timeout: _UsageResp()):
+            result = limits.collect_limits(limits.OnDemandCache())
+        self.assertEqual(
+            [p["id"] for p in result["providers"]], ["codex", "codex-2", "antigravity", "claude", "cursor"]
+        )
+
     def test_single_account_is_not_numbered(self) -> None:
         self.add_account(".codex", "acct1")
         cards = self.codex_cards(lambda req, timeout: _UsageResp())
