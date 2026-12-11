@@ -689,11 +689,26 @@ html, body {
 .h-14 { height: 48px; }
 
 /* Top-Right: Single Row of 4 Individual Provider Limit Cards */
+/* Masonry: 1px grid rows, and each column block spans as many rows as its own
+   height (set by layoutLimits in app.js). A block is a .provider-stack: one
+   provider's accounts stacked in a single column. */
 .providers-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1px;
+  column-gap: 10px;
+  align-items: start;
+}
+
+.providers-grid > * {
+  grid-row: span 140;
+}
+
+.provider-stack {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
-  align-items: stretch;
+  min-width: 0;
 }
 
 @media (max-width: 1024px) {

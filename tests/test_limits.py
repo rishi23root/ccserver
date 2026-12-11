@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -445,6 +446,123 @@ class AntigravityDiscoveryFallbackTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result["groups"][0]["name"], "Older Bin + Older Profile")
+
+
+class _UsageResp:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return json.dumps({"rate_limit": {}, "plan_type": "plus"}).encode()
+
+
+class CodexMultiAccountTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+        self.userdata = self.home / ".t3" / "userdata"
+        self.userdata.mkdir(parents=True)
+        self.patches = [
+            mock.patch.object(limits, "HOME", self.home),
+            mock.patch.object(limits, "T3_USERDATA_DIR", self.userdata),
+            mock.patch.object(limits, "CODEX_AUTH_PATH", self.home / ".codex" / "auth.json"),
+            # Keep the other providers off the network and off the real home.
+            mock.patch.object(limits, "_fetch_antigravity", side_effect=RuntimeError("stub")),
+            mock.patch.object(limits, "_fetch_claude", side_effect=RuntimeError("stub")),
+            mock.patch.object(limits, "_fetch_cursor", side_effect=RuntimeError("stub")),
+        ]
+        for patcher in self.patches:
+            patcher.start()
+
+    def tearDown(self) -> None:
+        for patcher in reversed(self.patches):
+            patcher.stop()
+        self._tmp.cleanup()
+
+    def add_account(self, folder: str, account_id: str) -> Path:
+        home = self.home / folder
+        home.mkdir(parents=True, exist_ok=True)
+        path = home / "auth.json"
+        path.write_text(
+            json.dumps({"tokens": {"access_token": "secret-token", "account_id": account_id}}),
+            encoding="utf-8",
+        )
+        return path
+
+    def write_t3_settings(self, *homes: Path) -> None:
+        instances = {"codex": {"driver": "codex", "config": {}}}
+        for i, home in enumerate(homes, start=2):
+            instances[f"codex_{i}"] = {"driver": "codex", "config": {"homePath": str(home)}}
+        (self.userdata / "settings.json").write_text(
+            json.dumps({"providerInstances": instances}), encoding="utf-8"
+        )
+
+    def codex_cards(self, urlopen) -> list[dict]:
+        with mock.patch.object(limits.urllib.request, "urlopen", side_effect=urlopen):
+            result = limits.collect_limits(limits.OnDemandCache())
+        self.assertNotIn("secret-token", json.dumps(result))
+        self.assertNotIn("access_token", json.dumps(result))
+        return [p for p in result["providers"] if p["id"].startswith("codex")]
+
+    def test_scan_ignores_other_folders_and_errors_stay_per_card(self) -> None:
+        self.add_account(".codex", "acct1")
+        self.add_account(".codex-2", "acct2")
+        self.add_account(".codex_3", "acct3")
+        (self.home / ".codex-backup").mkdir()
+        self.add_account(".codexfoo", "acctfoo")
+        (self.home / ".codex-4").mkdir()  # no auth.json
+
+        def fake_urlopen(req, timeout):
+            if req.get_header("Chatgpt-account-id") == "acct2":
+                raise limits.urllib.error.HTTPError(req.full_url, 429, "rate", {"Retry-After": "60"}, None)
+            return _UsageResp()
+
+        cards = self.codex_cards(fake_urlopen)
+        self.assertEqual([c["id"] for c in cards], ["codex", "codex-2", "codex-3"])
+        self.assertEqual([c["ok"] for c in cards], [True, False, True])
+        self.assertTrue(all(re.fullmatch(r"codex(-\d+)?", c["id"]) for c in cards))
+        self.assertEqual([c["data"]["name"] for c in cards if c["data"]], ["Codex (1)", "Codex (3)"])
+
+    def test_codex_cards_come_first(self) -> None:
+        self.add_account(".codex", "acct1")
+        self.add_account(".codex-2", "acct2")
+        with mock.patch.object(limits.urllib.request, "urlopen", side_effect=lambda req, timeout: _UsageResp()):
+            result = limits.collect_limits(limits.OnDemandCache())
+        self.assertEqual(
+            [p["id"] for p in result["providers"]], ["codex", "codex-2", "antigravity", "claude", "cursor"]
+        )
+
+    def test_single_account_is_not_numbered(self) -> None:
+        self.add_account(".codex", "acct1")
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["data"]["name"] for c in cards], ["Codex"])
+
+    def test_t3_homes_are_added_to_default_home(self) -> None:
+        default = self.add_account(".codex", "acct1")
+        work = self.add_account("accounts/.codex-7", "acct7")
+        self.write_t3_settings(work.parent)
+        self.assertEqual(limits._codex_auth_paths(), [default, work])
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["id"] for c in cards], ["codex", "codex-7"])
+
+    def test_card_ids_follow_folder_not_position(self) -> None:
+        self.add_account(".codex-3", "acct3")
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["id"] for c in cards], ["codex-3"])
+
+    def test_same_account_in_two_homes_is_one_card(self) -> None:
+        self.add_account(".codex", "same")
+        self.add_account(".codex-2", "same")
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["id"] for c in cards], ["codex"])
+
+    def test_no_codex_home_keeps_single_codex_card(self) -> None:
+        cards = self.codex_cards(lambda req, timeout: _UsageResp())
+        self.assertEqual([c["id"] for c in cards], ["codex"])
+        self.assertFalse(cards[0]["ok"])
 
 
 if __name__ == "__main__":

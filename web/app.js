@@ -32,9 +32,14 @@ const COLORS = {
   other: "var(--c-other)",             // Muted warm gray
 };
 
+// "codex-2" / "codex_3" are extra accounts of the same provider: same logo and colour.
+function providerBase(name) {
+  return String(name || "").toLowerCase().replace(/[-_]\d+$/, "");
+}
+
 function providerColor(name, fallback = COLORS.other) {
   if (!name) return fallback;
-  return COLORS[name] || COLORS[String(name).toLowerCase()] || fallback;
+  return COLORS[name] || COLORS[String(name).toLowerCase()] || COLORS[providerBase(name)] || fallback;
 }
 
 // Brand logo marks (24x24 viewBox, filled via currentColor)
@@ -63,7 +68,7 @@ const PROVIDER_LOGO_ALIASES = {
 function providerLogo(id, color, size = "") {
   const raw = String(id || "").toLowerCase();
   const key = PROVIDER_LOGO_ALIASES[raw] || raw;
-  const mark = PROVIDER_LOGOS[key];
+  const mark = PROVIDER_LOGOS[key] || PROVIDER_LOGOS[providerBase(raw)];
   if (!mark) return `<span class="swatch" style="background:${color}"></span>`;
   const cls = size ? `p-logo ${size}` : "p-logo";
   return `<svg class="${cls}" style="color:${color}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${mark}</svg>`;
@@ -293,7 +298,9 @@ function renderSystem(res) {
     uptimeEl.innerHTML = `up <strong>${esc(d.uptimeHuman)}</strong> · load ${d.load.m1}`;
     uptimeEl.title = `${d.hostname} · 1m ${d.load.m1} · 5m ${d.load.m5} · 15m ${d.load.m15}`;
   }
-  meta.textContent = `${d.hostname} · ${d.cpuCores}c`;
+  meta.textContent =
+    d.cpuTempC != null ? `${d.hostname} · ${Math.round(d.cpuTempC)}°C` : `${d.hostname} · ${d.cpuCores} cores`;
+  meta.title = `${d.cpuCores} CPU cores` + (d.cpuTempC != null ? ` · CPU ${d.cpuTempC}°C at last refresh` : "");
 
   const memCls = d.memory.usedPct >= 90 ? "high" : d.memory.usedPct >= 75 ? "warn" : "";
   const pctCls = (p) => (p >= 90 ? "high" : p >= 75 ? "warn" : "");
@@ -349,16 +356,58 @@ function renderSystem(res) {
 }
 
 // 2. Individual Provider Limit Cards (2x2 grid on Top Right)
+// Card title for an account with no data: "codex-2" -> "codex (2)".
+function accountLabel(id) {
+  const m = /^(.*?)[-_](\d+)$/.exec(String(id || ""));
+  return m ? `${m[1]} (${m[2]})` : String(id || "");
+}
+
+// Masonry: make each card span as many 1px grid rows as it is tall (plus the gap).
+const LIMITS_ROW_GAP = 10;
+let limitsResizeObserver = null;
+
+function layoutLimits() {
+  const body = document.getElementById("limits-body");
+  if (!body) return;
+  for (const card of body.children) {
+    const span = Math.ceil(card.getBoundingClientRect().height) + LIMITS_ROW_GAP;
+    if (card.dataset.span !== String(span)) {
+      card.dataset.span = String(span);
+      card.style.gridRow = `span ${span}`;
+    }
+  }
+}
+
+function watchLimitsLayout() {
+  const body = document.getElementById("limits-body");
+  layoutLimits();
+  if (typeof ResizeObserver === "undefined") return;
+  limitsResizeObserver?.disconnect();
+  limitsResizeObserver = new ResizeObserver(layoutLimits);
+  for (const card of body.children) limitsResizeObserver.observe(card);
+}
+
+// Rough card height in "rows": header + one per window + a bit per group label.
+// A column holds about one tall card's worth (Antigravity: 2 groups, 4 windows).
+const LIMITS_STACK_BUDGET = 7;
+
+function limitsCardWeight(p) {
+  const groups = p.data?.groups || [];
+  const windows = groups.reduce((n, g) => n + (g.windows || []).length, 0);
+  return 1.3 + Math.max(1, windows) + (groups.length > 1 ? groups.length * 0.5 : 0);
+}
+
 function renderLimits(res) {
   const body = document.getElementById("limits-body");
   if (!res?.ok || !res.data) {
     body.innerHTML = `<div class="muted-note warn">Failed to load limits: ${esc(res?.error || "unknown")}</div>`;
+    watchLimitsLayout();
     return;
   }
 
   const now = Date.now();
   const providers = res.data.providers || [];
-  body.innerHTML = providers
+  const cardHtml = providers
     .map((p) => {
       const color = providerColor(p.id, "var(--accent)");
       const d = p.data;
@@ -371,7 +420,7 @@ function renderLimits(res) {
         return `
           <article class="provider-card" id="quota-${esc(p.id)}" style="--prov-color:${color}">
             <div class="p-head">
-              <span class="p-name">${providerLogo(p.id, color)}${esc(p.id)}</span>
+              <span class="p-name">${providerLogo(p.id, color)}${esc(accountLabel(p.id))}</span>
               <span class="p-age"${ageAttrs}>${esc(age)}</span>
             </div>
             <div class="muted-note warn">${esc(p.error || "Unavailable")}</div>
@@ -442,8 +491,24 @@ function renderLimits(res) {
           <div class="p-groups">${groupsHtml}</div>
           ${warn}
         </article>`;
-    })
-    .join("");
+    });
+
+  // Accounts of one provider stack in one column; when a column is full the
+  // rest of that provider's accounts continue in the next column.
+  const stacks = [];
+  providers.forEach((p, i) => {
+    const base = providerBase(p.id);
+    const weight = limitsCardWeight(p);
+    const last = stacks[stacks.length - 1];
+    if (last && last.base === base && last.weight + weight <= LIMITS_STACK_BUDGET) {
+      last.html.push(cardHtml[i]);
+      last.weight += weight;
+    } else {
+      stacks.push({ base, weight, html: [cardHtml[i]] });
+    }
+  });
+  body.innerHTML = stacks.map((st) => `<div class="provider-stack">${st.html.join("")}</div>`).join("");
+  watchLimitsLayout();
 }
 
 // 3. PR Growth + Hero Card #1
