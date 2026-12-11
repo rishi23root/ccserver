@@ -387,6 +387,16 @@ function watchLimitsLayout() {
   for (const card of body.children) limitsResizeObserver.observe(card);
 }
 
+// Rough card height in "rows": header + one per window + a bit per group label.
+// A column holds about one tall card's worth (Antigravity: 2 groups, 4 windows).
+const LIMITS_STACK_BUDGET = 7;
+
+function limitsCardWeight(p) {
+  const groups = p.data?.groups || [];
+  const windows = groups.reduce((n, g) => n + (g.windows || []).length, 0);
+  return 1.3 + Math.max(1, windows) + (groups.length > 1 ? groups.length * 0.5 : 0);
+}
+
 function renderLimits(res) {
   const body = document.getElementById("limits-body");
   if (!res?.ok || !res.data) {
@@ -397,7 +407,7 @@ function renderLimits(res) {
 
   const now = Date.now();
   const providers = res.data.providers || [];
-  body.innerHTML = providers
+  const cardHtml = providers
     .map((p) => {
       const color = providerColor(p.id, "var(--accent)");
       const d = p.data;
@@ -481,8 +491,23 @@ function renderLimits(res) {
           <div class="p-groups">${groupsHtml}</div>
           ${warn}
         </article>`;
-    })
-    .join("");
+    });
+
+  // Accounts of one provider stack in one column; when a column is full the
+  // rest of that provider's accounts continue in the next column.
+  const stacks = [];
+  providers.forEach((p, i) => {
+    const base = providerBase(p.id);
+    const weight = limitsCardWeight(p);
+    const last = stacks[stacks.length - 1];
+    if (last && last.base === base && last.weight + weight <= LIMITS_STACK_BUDGET) {
+      last.html.push(cardHtml[i]);
+      last.weight += weight;
+    } else {
+      stacks.push({ base, weight, html: [cardHtml[i]] });
+    }
+  });
+  body.innerHTML = stacks.map((st) => `<div class="provider-stack">${st.html.join("")}</div>`).join("");
   watchLimitsLayout();
 }
 
