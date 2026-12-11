@@ -500,14 +500,20 @@ class CodexMultiAccountTests(unittest.TestCase):
             json.dumps({"providerInstances": instances}), encoding="utf-8"
         )
 
-    def codex_cards(self, urlopen) -> list[dict]:
+    def codex_card(self, urlopen) -> dict:
+        """The single Codex card; every account is a group inside it."""
         with mock.patch.object(limits.urllib.request, "urlopen", side_effect=urlopen):
             result = limits.collect_limits(limits.OnDemandCache())
         self.assertNotIn("secret-token", json.dumps(result))
         self.assertNotIn("access_token", json.dumps(result))
-        return [p for p in result["providers"] if p["id"].startswith("codex")]
+        cards = [p for p in result["providers"] if p["id"].startswith("codex")]
+        self.assertEqual([c["id"] for c in cards], ["codex"])
+        return cards[0]
 
-    def test_scan_ignores_other_folders_and_errors_stay_per_card(self) -> None:
+    def group_names(self, card: dict) -> list[str]:
+        return [g["name"] for g in card["data"]["groups"]]
+
+    def test_accounts_share_one_card_and_errors_stay_per_group(self) -> None:
         self.add_account(".codex", "acct1")
         self.add_account(".codex-2", "acct2")
         self.add_account(".codex_3", "acct3")
@@ -520,35 +526,66 @@ class CodexMultiAccountTests(unittest.TestCase):
                 raise limits.urllib.error.HTTPError(req.full_url, 429, "rate", {"Retry-After": "60"}, None)
             return _UsageResp()
 
-        cards = self.codex_cards(fake_urlopen)
-        self.assertEqual([c["id"] for c in cards], ["codex", "codex-2", "codex-3"])
-        self.assertEqual([c["ok"] for c in cards], [True, False, True])
-        self.assertTrue(all(re.fullmatch(r"codex(-\d+)?", c["id"]) for c in cards))
-        self.assertIn("…cct3", cards[2]["data"]["plan"])
+        card = self.codex_card(fake_urlopen)
+        self.assertTrue(card["ok"])
+        self.assertEqual(card["data"]["name"], "Codex")
+        self.assertEqual(self.group_names(card), ["Codex (1) · Plus", "Codex (2)", "Codex (3) · Plus"])
+        errors = [g.get("error") for g in card["data"]["groups"]]
+        self.assertIsNone(errors[0])
+        self.assertIn("429", errors[1])
+        self.assertIsNone(errors[2])
+
+    def test_window_ids_are_unique_across_accounts(self) -> None:
+        self.add_account(".codex", "acct1")
+        self.add_account(".codex-2", "acct2")
+        payload = {
+            "plan_type": "plus",
+            "rate_limit": {"primary_window": {"used_percent": 40, "limit_window_seconds": 2592000}},
+        }
+
+        class Resp(_UsageResp):
+            def read(self):
+                return json.dumps(payload).encode()
+
+        card = self.codex_card(lambda req, timeout: Resp())
+        ids = [w["id"] for g in card["data"]["groups"] for w in g["windows"]]
+        self.assertEqual(ids, ["codex-primary_window", "codex-2-primary_window"])
 
     def test_t3_homes_are_added_to_default_home(self) -> None:
         default = self.add_account(".codex", "acct1")
         work = self.add_account("accounts/.codex-7", "acct7")
         self.write_t3_settings(work.parent)
         self.assertEqual(limits._codex_auth_paths(), [default, work])
-        cards = self.codex_cards(lambda req, timeout: _UsageResp())
-        self.assertEqual([c["id"] for c in cards], ["codex", "codex-7"])
+        card = self.codex_card(lambda req, timeout: _UsageResp())
+        self.assertEqual(self.group_names(card), ["Codex (1) · Plus", "Codex (7) · Plus"])
 
-    def test_card_ids_follow_folder_not_position(self) -> None:
+    def test_single_account_card_is_unchanged(self) -> None:
         self.add_account(".codex-3", "acct3")
-        cards = self.codex_cards(lambda req, timeout: _UsageResp())
-        self.assertEqual([c["id"] for c in cards], ["codex-3"])
+        card = self.codex_card(lambda req, timeout: _UsageResp())
+        self.assertEqual(self.group_names(card), ["Codex (Plus)"])
 
-    def test_same_account_in_two_homes_is_one_card(self) -> None:
+    def test_same_account_in_two_homes_is_listed_once(self) -> None:
         self.add_account(".codex", "same")
         self.add_account(".codex-2", "same")
-        cards = self.codex_cards(lambda req, timeout: _UsageResp())
-        self.assertEqual([c["id"] for c in cards], ["codex"])
+        card = self.codex_card(lambda req, timeout: _UsageResp())
+        self.assertEqual(self.group_names(card), ["Codex (Plus)"])
+
+    def test_all_accounts_failing_reports_each_error(self) -> None:
+        self.add_account(".codex", "acct1")
+        self.add_account(".codex-2", "acct2")
+
+        def fail(req, timeout):
+            raise limits.urllib.error.HTTPError(req.full_url, 500, "boom", {}, None)
+
+        card = self.codex_card(fail)
+        self.assertFalse(card["ok"])
+        self.assertIsNone(card["data"])
+        self.assertIn("Codex (1)", card["error"])
+        self.assertIn("Codex (2)", card["error"])
 
     def test_no_codex_home_keeps_single_codex_card(self) -> None:
-        cards = self.codex_cards(lambda req, timeout: _UsageResp())
-        self.assertEqual([c["id"] for c in cards], ["codex"])
-        self.assertFalse(cards[0]["ok"])
+        card = self.codex_card(lambda req, timeout: _UsageResp())
+        self.assertFalse(card["ok"])
 
 
 if __name__ == "__main__":

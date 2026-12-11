@@ -425,7 +425,8 @@ function renderLimits(res) {
             .join("");
 
           const title = (d.groups || []).length > 1 ? `<div class="q-group-label">${esc(g.name)}</div>` : "";
-          return `<div class="p-group">${title}${rows}</div>`;
+          const groupErr = g.error ? `<div class="muted-note warn">${esc(g.error)}</div>` : "";
+          return `<div class="p-group">${title}${rows}${groupErr}</div>`;
         })
         .join("");
 
