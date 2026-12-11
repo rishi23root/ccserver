@@ -689,19 +689,24 @@ html, body {
 .h-14 { height: 48px; }
 
 /* Top-Right: Single Row of 4 Individual Provider Limit Cards */
+/* Masonry: cards keep their own height and stack down each column, so short
+   cards (one-window accounts) fill the space under each other. */
 .providers-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  align-items: stretch;
+  columns: 4;
+  column-gap: 10px;
+}
+
+.providers-grid > * {
+  break-inside: avoid;
+  margin-bottom: 10px;
 }
 
 @media (max-width: 1024px) {
-  .providers-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .providers-grid { columns: 2; }
 }
 
 @media (max-width: 600px) {
-  .providers-grid { grid-template-columns: 1fr; }
+  .providers-grid { columns: 1; }
 }
 
 .provider-card {

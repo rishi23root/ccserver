@@ -614,8 +614,7 @@ def _fetch_codex(auth_path: Path = CODEX_AUTH_PATH) -> dict[str, Any]:
     return {
         "id": "codex",
         "name": "Codex",
-        "plan": f"ChatGPT {plan_type}",
-        "planType": plan_type,
+        "plan": f"ChatGPT {plan_type}" + (f" · …{str(tokens.get('account_id'))[-4:]}" if tokens.get("account_id") else ""),
         "source": "wham/usage",
         "allowed": rl.get("allowed", True),
         "limitReached": rl.get("limit_reached", False),
@@ -818,9 +817,8 @@ def _fetch_cursor() -> dict[str, Any]:
     }
 
 
-def _codex_specs() -> list[tuple[str, Any, float, float, str]]:
-    """One (cache key, fetcher, ttl, min backoff, account id) per distinct Codex account."""
-    specs: list[tuple[str, Any, float, float, str]] = []
+def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[str, Any]:
+    codex_specs = []
     seen_accounts: set[str] = set()
     for auth_path in _codex_auth_paths():
         try:
@@ -833,76 +831,17 @@ def _codex_specs() -> list[tuple[str, Any, float, float, str]]:
         if account_id:
             seen_accounts.add(account_id)
         card_id = _codex_card_id(auth_path.parent)
-        if any(spec[4] == card_id for spec in specs):
+        if any(spec[4] == card_id for spec in codex_specs):
             continue
-        specs.append(
-            (f"limits:{card_id}", lambda path=auth_path: _fetch_codex(path), TTL_LIMITS_CODEX, 60.0, card_id)
-        )
-    return specs
-
-
-def _merge_accounts(name: str, accounts: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
-    """Fold several accounts of one provider into a single card entry.
-
-    Each account becomes one labelled group ("Codex (2) · Plus") so the UI keeps
-    one card per provider. A single account passes through unchanged. A failed
-    account becomes an empty group carrying its error; the others still show.
-    """
-    if len(accounts) == 1:
-        return accounts[0][1]
-
-    groups: list[dict[str, Any]] = []
-    warnings: list[str] = []
-    base: dict[str, Any] | None = None
-    for account_id, entry in accounts:
-        suffix = account_id.removeprefix(name).lstrip("-") or "1"
-        data = entry.get("data")
-        if entry.get("warning"):
-            warnings.append(f"({suffix}) {entry['warning']}")
-        if not data:
-            title = name.capitalize()
-            groups.append(
-                {"name": f"{title} ({suffix})", "windows": [], "error": entry.get("error") or "Unavailable"}
+        codex_specs.append(
+            (
+                f"limits:{card_id}",
+                lambda path=auth_path, cid=card_id: _fetch_codex(path) | {"id": cid},
+                TTL_LIMITS_CODEX,
+                60.0,
+                card_id,
             )
-            continue
-        base = base or data
-        label = f"{data.get('name') or name.capitalize()} ({suffix})"
-        if data.get("planType"):
-            label += f" · {data['planType']}"
-        windows = [
-            {**w, "id": f"{account_id}-{w['id'].removeprefix(name + '-')}" if w.get("id") else account_id}
-            for g in data.get("groups") or []
-            for w in g.get("windows") or []
-        ]
-        groups.append({"name": label, "windows": windows})
-
-    live = [e for _, e in accounts if e.get("data")]
-    if not live or base is None:
-        errors = "; ".join(g["name"] + ": " + g["error"] for g in groups)
-        return {**accounts[0][1], "ok": False, "data": None, "error": errors}
-
-    ages = [e["ageSeconds"] for e in live if e.get("ageSeconds") is not None]
-    oldest = max(live, key=lambda e: e.get("ageSeconds") or 0)
-    return {
-        "ok": True,
-        "cached": all(e.get("cached") for e in live),
-        "stale": any(e.get("stale") for e in live),
-        "fetchedAt": oldest.get("fetchedAt"),
-        "ageSeconds": max(ages) if ages else None,
-        "warning": "; ".join(warnings) or None,
-        "error": None,
-        "data": {
-            **{k: v for k, v in base.items() if k != "planType"},
-            "id": name,
-            "allowed": any((e["data"].get("allowed", True)) for e in live),
-            "limitReached": all((e["data"].get("limitReached", False)) for e in live),
-            "groups": groups,
-        },
-    }
-
-
-def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[str, Any]:
-    codex_specs = _codex_specs()
+        )
     specs = [
         ("limits:antigravity", _fetch_antigravity, TTL_LIMITS_AGY, 60.0),
         ("limits:claude", _fetch_claude, TTL_LIMITS_CLAUDE, 180.0),
@@ -933,8 +872,16 @@ def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[st
 
     providers: list[dict[str, Any]] = []
     risks: list[dict[str, str]] = []
-    results["codex"] = _merge_accounts("codex", [(spec[4], results[spec[4]]) for spec in codex_specs])
-    for name in ("antigravity", "codex", "claude", "cursor"):
+    codex_ids = [s[4] for s in codex_specs]
+    if len(codex_ids) > 1:
+        # Several accounts: one card each, numbered so they can be told apart.
+        for cid in codex_ids:
+            data = results[cid].get("data")
+            if data:
+                number = cid.removeprefix("codex").lstrip("-") or "1"
+                results[cid] = {**results[cid], "data": {**data, "name": f"Codex ({number})"}}
+
+    for name in ("antigravity", *codex_ids, "claude", "cursor"):
         entry = results[name]
         item = {
             "id": name,

@@ -32,9 +32,14 @@ const COLORS = {
   other: "var(--c-other)",             // Muted warm gray
 };
 
+// "codex-2" / "codex_3" are extra accounts of the same provider: same logo and colour.
+function providerBase(name) {
+  return String(name || "").toLowerCase().replace(/[-_]\d+$/, "");
+}
+
 function providerColor(name, fallback = COLORS.other) {
   if (!name) return fallback;
-  return COLORS[name] || COLORS[String(name).toLowerCase()] || fallback;
+  return COLORS[name] || COLORS[String(name).toLowerCase()] || COLORS[providerBase(name)] || fallback;
 }
 
 // Brand logo marks (24x24 viewBox, filled via currentColor)
@@ -63,7 +68,7 @@ const PROVIDER_LOGO_ALIASES = {
 function providerLogo(id, color, size = "") {
   const raw = String(id || "").toLowerCase();
   const key = PROVIDER_LOGO_ALIASES[raw] || raw;
-  const mark = PROVIDER_LOGOS[key];
+  const mark = PROVIDER_LOGOS[key] || PROVIDER_LOGOS[providerBase(raw)];
   if (!mark) return `<span class="swatch" style="background:${color}"></span>`;
   const cls = size ? `p-logo ${size}` : "p-logo";
   return `<svg class="${cls}" style="color:${color}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${mark}</svg>`;
@@ -349,6 +354,12 @@ function renderSystem(res) {
 }
 
 // 2. Individual Provider Limit Cards (2x2 grid on Top Right)
+// Card title for an account with no data: "codex-2" -> "codex (2)".
+function accountLabel(id) {
+  const m = /^(.*?)[-_](\d+)$/.exec(String(id || ""));
+  return m ? `${m[1]} (${m[2]})` : String(id || "");
+}
+
 function renderLimits(res) {
   const body = document.getElementById("limits-body");
   if (!res?.ok || !res.data) {
@@ -371,7 +382,7 @@ function renderLimits(res) {
         return `
           <article class="provider-card" id="quota-${esc(p.id)}" style="--prov-color:${color}">
             <div class="p-head">
-              <span class="p-name">${providerLogo(p.id, color)}${esc(p.id)}</span>
+              <span class="p-name">${providerLogo(p.id, color)}${esc(accountLabel(p.id))}</span>
               <span class="p-age"${ageAttrs}>${esc(age)}</span>
             </div>
             <div class="muted-note warn">${esc(p.error || "Unavailable")}</div>
@@ -425,8 +436,7 @@ function renderLimits(res) {
             .join("");
 
           const title = (d.groups || []).length > 1 ? `<div class="q-group-label">${esc(g.name)}</div>` : "";
-          const groupErr = g.error ? `<div class="muted-note warn">${esc(g.error)}</div>` : "";
-          return `<div class="p-group">${title}${rows}${groupErr}</div>`;
+          return `<div class="p-group">${title}${rows}</div>`;
         })
         .join("");
 
