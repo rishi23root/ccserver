@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import json
 import math
 import os
@@ -440,13 +441,13 @@ def _parse_antigravity_groups(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return groups
 
 
-def _fetch_antigravity() -> dict[str, Any]:
-    candidates, failures = _discover_antigravity_candidates()
-    if not candidates and not failures:
-        raise RuntimeError(
-            "Antigravity CLI not found (checked CCSERVER_AGY_BIN, PATH/standard bin paths, and T3 Code)"
-        )
+def _run_antigravity_candidates(
+    candidates: list[tuple[str, dict[str, str] | None, str, str]], failures: list[str]
+) -> tuple[str, list[dict[str, Any]]] | None:
+    """Run each candidate's `--print /usage` until one returns quota groups.
 
+    Returns (source label, groups), or None with reasons appended to `failures`.
+    """
     for cli_bin, env, cand_source, diag_label in candidates:
         try:
             res = subprocess.run(
@@ -487,15 +488,138 @@ def _fetch_antigravity() -> dict[str, Any]:
             failures.append(f"{diag_label}: empty quota groups")
             continue
 
+        return cand_source, groups
+    return None
+
+
+def _fetch_antigravity() -> dict[str, Any]:
+    """Default discovery: the first working agy / T3 profile, as one card."""
+    candidates, failures = _discover_antigravity_candidates()
+    if not candidates and not failures:
+        raise RuntimeError(
+            "Antigravity CLI not found (checked CCSERVER_AGY_BIN, PATH/standard bin paths, and T3 Code)"
+        )
+
+    found = _run_antigravity_candidates(candidates, failures)
+    if found:
         return {
             "id": "antigravity",
             "name": "Antigravity",
             "plan": "Google Antigravity",
-            "source": cand_source,
-            "groups": groups,
+            "source": found[0],
+            "groups": found[1],
         }
 
     raise RuntimeError(f"Antigravity limits unavailable: {'; '.join(failures)}")
+
+
+# --- Antigravity accounts as T3 Code configures them -------------------------
+#
+# T3 keeps one profile per provider instance under
+# providers/antigravity/<sha256(instanceId)>/, and signs the bundled CLI in
+# under that profile's usage-home. Reading T3's instance list gives one card per
+# subscription, matching what T3 shows.
+
+
+def _t3_antigravity_instances() -> list[dict[str, Any]]:
+    """Antigravity instances from T3 settings, in settings order (enabled ones only)."""
+    try:
+        settings = json.loads((T3_USERDATA_DIR / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    instances = settings.get("providerInstances") if isinstance(settings, dict) else None
+    if not isinstance(instances, dict):
+        return []
+    found: list[dict[str, Any]] = []
+    for inst_id, inst in instances.items():
+        if not isinstance(inst, dict) or inst.get("driver") != "antigravity":
+            continue
+        if inst.get("enabled") is False:
+            continue
+        profile = (
+            T3_USERDATA_DIR / "providers" / "antigravity" / hashlib.sha256(inst_id.encode("utf-8")).hexdigest()
+        )
+        display = inst.get("displayName")
+        found.append(
+            {
+                "instanceId": inst_id,
+                "cardId": _antigravity_card_id(inst_id),
+                "displayName": display.strip() if isinstance(display, str) and display.strip() else None,
+                "usageHome": profile / "usage-home",
+            }
+        )
+    return found
+
+
+def _antigravity_card_id(instance_id: str) -> str:
+    """'antigravity' -> 'antigravity', 'antigravity_2' -> 'antigravity-2', else a slug."""
+    slug = re.sub(r"[^a-z0-9]+", "-", instance_id.lower()).strip("-")
+    if slug in ("", "antigravity"):
+        return "antigravity"
+    return slug if slug.startswith("antigravity-") else f"antigravity-{slug}"
+
+
+def _fetch_antigravity_t3_instance(usage_home: Path) -> dict[str, Any]:
+    """Quota for one T3 instance: the CLI run with HOME set to its usage-home."""
+    token = usage_home / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    if not token.is_file():
+        raise RuntimeError("Antigravity: not signed in for this T3 instance yet (open it in T3 once)")
+
+    # T3's bundled CLI first, then any standalone agy; all read the same profile layout.
+    bins = [str(b) for b in _find_t3_antigravity_bins()]
+    standalone, _ = _discover_antigravity_candidates()
+    bins += [cli for cli, env, _, _ in standalone if env is None]
+    if not bins:
+        raise RuntimeError("Antigravity CLI not found (T3 Code bundle or agy)")
+
+    env = os.environ.copy()
+    env["HOME"] = str(usage_home)
+    candidates: list[tuple[str, dict[str, str] | None, str, str]] = []
+    seen: set[str] = set()
+    for idx, cli in enumerate(bins, 1):
+        key = _resolved_key(cli)
+        if key in seen:
+            continue
+        seen.add(key)
+        diag = "t3 antigravity" if idx == 1 else f"antigravity cli #{idx}"
+        candidates.append((cli, env, "t3 instance --print /usage", diag))
+
+    failures: list[str] = []
+    found = _run_antigravity_candidates(candidates, failures)
+    if not found:
+        raise RuntimeError(f"Antigravity limits unavailable: {'; '.join(failures)}")
+    return {
+        "id": "antigravity",
+        "name": "Antigravity",
+        "plan": "Google Antigravity",
+        "source": found[0],
+        "groups": found[1],
+    }
+
+
+def _antigravity_specs() -> list[tuple[str, Any, str, str | None]]:
+    """(cache key, fetch fn, card id, display name) for each Antigravity card.
+
+    One card per T3 instance when T3 has any. An explicit CCSERVER_AGY_BIN, or no
+    T3 instances, keeps the default single-card discovery.
+    """
+    instances = [] if _configured_agy_bin() else _t3_antigravity_instances()
+    if not instances:
+        return [("limits:antigravity", _fetch_antigravity, "antigravity", None)]
+    specs: list[tuple[str, Any, str, str | None]] = []
+    for inst in instances:
+        cid = inst["cardId"]
+        if any(s[2] == cid for s in specs):
+            continue
+        specs.append(
+            (
+                f"limits:{cid}",
+                lambda home=inst["usageHome"], c=cid: _fetch_antigravity_t3_instance(home) | {"id": c},
+                cid,
+                inst["displayName"],
+            )
+        )
+    return specs
 
 
 _CODEX_HOME_RE = re.compile(r"^\.codex(?:[-_](\d+))?$")
@@ -842,14 +966,15 @@ def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[st
                 card_id,
             )
         )
+    agy_specs = _antigravity_specs()
     specs = [
-        ("limits:antigravity", _fetch_antigravity, TTL_LIMITS_AGY, 60.0),
+        *((key, fn, TTL_LIMITS_AGY, 60.0) for key, fn, _, _ in agy_specs),
         ("limits:claude", _fetch_claude, TTL_LIMITS_CLAUDE, 180.0),
         ("limits:cursor", _fetch_cursor, TTL_LIMITS_CURSOR, 30.0),
     ]
 
     results: dict[str, dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4 + len(codex_specs)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3 + len(agy_specs) + len(codex_specs)) as pool:
         futs = {
             pool.submit(cache.get, key, fn, ttl, force_refresh, True, min_bo, 900.0): name
             for key, fn, ttl, min_bo, name in codex_specs
@@ -881,7 +1006,22 @@ def collect_limits(cache: OnDemandCache, force_refresh: bool = False) -> dict[st
                 number = cid.removeprefix("codex").lstrip("-") or "1"
                 results[cid] = {**results[cid], "data": {**data, "name": f"Codex ({number})"}}
 
-    for name in (*codex_ids, "antigravity", "claude", "cursor"):
+    agy_ids = [s[2] for s in agy_specs]
+    # Name each Antigravity card: a custom T3 display name if unique, else numbered when several.
+    names = [s[3] for s in agy_specs]
+    for idx, (cid, display) in enumerate(zip(agy_ids, names), 1):
+        data = results[cid].get("data")
+        if not data:
+            continue
+        if display and display.lower() != "antigravity" and names.count(display) == 1:
+            label = display
+        elif len(agy_ids) > 1:
+            label = f"Antigravity ({idx})"
+        else:
+            continue
+        results[cid] = {**results[cid], "data": {**data, "name": label}}
+
+    for name in (*codex_ids, *agy_ids, "claude", "cursor"):
         entry = results[name]
         item = {
             "id": name,
