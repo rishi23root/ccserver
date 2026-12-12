@@ -565,5 +565,126 @@ class CodexMultiAccountTests(unittest.TestCase):
         self.assertFalse(cards[0]["ok"])
 
 
+class AntigravityT3InstanceTests(unittest.TestCase):
+    """One card per Antigravity instance T3 Code has configured."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+        self.userdata = self.home / ".t3" / "userdata"
+        self.userdata.mkdir(parents=True)
+        pdir = self.home / ".t3" / "tools" / "antigravity-acp" / "linux-x64"
+        self.bin = _make_executable(pdir / "versions" / "rel-1" / "antigravity")
+        (pdir / "active.json").write_text(json.dumps({"releaseId": "rel-1"}), encoding="utf-8")
+        self.patches = [
+            mock.patch.object(limits, "HOME", self.home),
+            mock.patch.object(limits, "T3_USERDATA_DIR", self.userdata),
+            mock.patch.object(limits, "AGY_BIN", ""),
+            mock.patch.dict(os.environ, {"CCSERVER_AGY_BIN": ""}, clear=False),
+            mock.patch.object(limits.shutil, "which", return_value=None),
+            mock.patch.object(limits, "_SYSTEM_AGY_PATHS", ()),
+            mock.patch.object(limits, "_codex_auth_paths", return_value=[]),
+            mock.patch.object(limits, "_fetch_claude", side_effect=RuntimeError("stub")),
+            mock.patch.object(limits, "_fetch_cursor", side_effect=RuntimeError("stub")),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self) -> None:
+        for p in reversed(self.patches):
+            p.stop()
+        self._tmp.cleanup()
+
+    def write_settings(self, instances: dict) -> None:
+        (self.userdata / "settings.json").write_text(
+            json.dumps({"providerInstances": instances}), encoding="utf-8"
+        )
+
+    def sign_in(self, instance_id: str) -> Path:
+        import hashlib
+
+        usage_home = (
+            self.userdata / "providers" / "antigravity"
+            / hashlib.sha256(instance_id.encode()).hexdigest() / "usage-home"
+        )
+        token = usage_home / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+        token.parent.mkdir(parents=True, exist_ok=True)
+        token.write_text("dummy-token", encoding="utf-8")
+        return usage_home
+
+    def collect(self, fake_run) -> list[dict]:
+        with mock.patch.object(limits.subprocess, "run", side_effect=fake_run):
+            result = limits.collect_limits(limits.OnDemandCache())
+        self.assertNotIn("dummy-token", json.dumps(result))
+        return [p for p in result["providers"] if p["id"].startswith("antigravity")]
+
+    def test_each_t3_instance_gets_its_own_card(self) -> None:
+        self.write_settings({
+            "antigravity": {"driver": "antigravity", "displayName": "Antigravity"},
+            "codex": {"driver": "codex"},
+            "antigravity_2": {"driver": "antigravity", "displayName": "Antigravity"},
+        })
+        old_home = self.sign_in("antigravity")
+        new_home = self.sign_in("antigravity_2")
+        remaining = {str(old_home): 0.9, str(new_home): 0.4}
+
+        def fake_run(cmd, **kwargs):
+            frac = remaining[kwargs["env"]["HOME"]]
+            return subprocess.CompletedProcess(cmd, 0, stdout=_valid_usage_json(remaining=frac), stderr="")
+
+        cards = self.collect(fake_run)
+        self.assertEqual([c["id"] for c in cards], ["antigravity", "antigravity-2"])
+        self.assertEqual([c["data"]["name"] for c in cards], ["Antigravity (1)", "Antigravity (2)"])
+        self.assertEqual(
+            [c["data"]["groups"][0]["windows"][0]["remainingPct"] for c in cards], [90.0, 40.0]
+        )
+
+    def test_unsigned_instance_errors_on_its_own_card_only(self) -> None:
+        self.write_settings({
+            "antigravity": {"driver": "antigravity"},
+            "antigravity_2": {"driver": "antigravity", "displayName": "Work"},
+        })
+        self.sign_in("antigravity")
+        ok = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=_valid_usage_json(), stderr="")
+        cards = self.collect(ok)
+        self.assertEqual([c["ok"] for c in cards], [True, False])
+        self.assertIn("not signed in", cards[1]["error"])
+        self.assertNotIn(str(self.home), cards[1]["error"])
+
+    def test_custom_display_name_is_used(self) -> None:
+        self.write_settings({"antigravity_work": {"driver": "antigravity", "displayName": "Work"}})
+        self.sign_in("antigravity_work")
+        ok = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=_valid_usage_json(), stderr="")
+        cards = self.collect(ok)
+        self.assertEqual([(c["id"], c["data"]["name"]) for c in cards], [("antigravity-work", "Work")])
+
+    def test_disabled_instances_are_skipped(self) -> None:
+        self.write_settings({
+            "antigravity": {"driver": "antigravity"},
+            "antigravity_2": {"driver": "antigravity", "enabled": False},
+        })
+        self.sign_in("antigravity")
+        ok = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=_valid_usage_json(), stderr="")
+        cards = self.collect(ok)
+        self.assertEqual([(c["id"], c["data"]["name"]) for c in cards], [("antigravity", "Antigravity")])
+
+    def test_no_t3_instances_falls_back_to_default_discovery(self) -> None:
+        with mock.patch.object(limits, "_fetch_antigravity", return_value={
+            "id": "antigravity", "name": "Antigravity", "plan": "x", "source": "agy", "groups": [],
+        }) as default:
+            cards = self.collect(lambda cmd, **kw: None)
+        default.assert_called_once()
+        self.assertEqual([c["id"] for c in cards], ["antigravity"])
+
+    def test_env_override_keeps_default_discovery(self) -> None:
+        self.write_settings({"antigravity_2": {"driver": "antigravity"}})
+        with mock.patch.dict(os.environ, {"CCSERVER_AGY_BIN": "/opt/agy"}), mock.patch.object(
+            limits, "_fetch_antigravity", side_effect=RuntimeError("stub")
+        ) as default:
+            cards = self.collect(lambda cmd, **kw: None)
+        default.assert_called_once()
+        self.assertEqual([c["id"] for c in cards], ["antigravity"])
+
+
 if __name__ == "__main__":
     unittest.main()
